@@ -1,0 +1,208 @@
+const L = Logic, SAVE = 'baseball-hq-v1';
+let D = load(), today = L.key(new Date()), tab = 'throw', view = 'today', F = {};
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const id = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const wk = (k) => L.date(k).toLocaleDateString('en-US', { weekday: 'short' });
+const mdy = (k) => L.date(k).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+
+function load() {
+  let raw = null;
+  try { raw = localStorage.getItem(SAVE); } catch (e) { return L.fresh(); }
+  if (!raw) return L.fresh();
+  const d = L.readBackup(raw);
+  if (d) return d;
+  try { localStorage.setItem(SAVE + '-unreadable-' + Date.now(), raw); } catch (e) {}
+  return L.fresh();
+}
+function save() {
+  try { localStorage.setItem(SAVE, JSON.stringify(D)); return true; }
+  catch (e) { toast("Couldn't save. Your phone's storage may be full."); return false; }
+}
+let timer;
+function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add('show'); clearTimeout(timer); timer = setTimeout(() => el.classList.remove('show'), 2600); }
+function go(v, f = {}) { view = v; F = f; draw(); scrollTo(0, 0); }
+const btn = (act, text, cls = '', data = '') => `<button class="${cls}" data-act="${act}" ${data}>${text}</button>`;
+const top_ = (title, act = 'home', text = 'Cancel') => `<div class="row"><h1>${title}</h1>${btn(act, text, 'link')}</div>`;
+
+function armPicker() {
+  const spots = ['Shoulder', 'Bicep', L.ELBOW, 'Forearm', 'Other'];
+  return `<div class="stack"><div class="row"><h2>Arm feel</h2><span class="mute small">1 is bad, 10 is great</span></div>
+  <div class="g5">${[...Array(10)].map((_, i) => btn('feel', i + 1, F.feel === i + 1 ? 'acton' : '', `data-v="${i + 1}" aria-pressed="${F.feel === i + 1}"`)).join('')}</div></div>
+  <div class="stack"><h2>Any soreness?</h2><div class="g3">${btn('sore', 'None', F.sore.length ? '' : 'on', 'data-v=""')}${spots.map((s) => btn('sore', s, F.sore.includes(s) ? 'on' : '', `data-v="${s}" aria-pressed="${F.sore.includes(s)}"`)).join('')}</div>
+  ${F.sore.includes(L.ELBOW) ? '<p>Heads up: inner elbow soreness is one to take seriously. Get it checked if it comes back or hurts while you throw. You can still save and keep your plan.</p>' : ''}</div>`;
+}
+const changeRows = (list) => `<div>${list.map((c) => `<div class="day"><span>${wk(c.day)}</span><span>${L.TYPES[c.to].name}<br><span class="mute small" style="font-weight:400">${c.from === c.to ? 'No change' : 'Was ' + L.TYPES[c.from].name.toLowerCase()}</span></span><span class="mute small">${c.why}</span></div>`).join('')}</div>`;
+
+const views = {
+  today() {
+    const type = L.plan(D, today), T = L.TYPES[type], done = L.threw(D, today), next = D.starts.find((s) => s >= today);
+    const gap = next && L.between(today, next);
+    const short = type === 'bullpen' && next && gap <= 3;
+    const days = [1, 2, 3, 4, 5, 6].map((n) => L.add(today, n));
+    const main = type === 'start' ? btn('open', 'Log the game', '', 'data-v="game"') : type === 'bullpen' ? btn('open', D.draft ? 'Continue bullpen' : 'Start bullpen', '', 'data-v="pen"') : type === 'off' ? '' : btn('open', 'Log throwing', '', 'data-v="log"');
+    const stale = (D.logs.length + D.pens.length + D.games.length >= 5) && (!D.backedUp || L.between(D.backedUp, today) >= 14);
+    return `<div class="row"><h2>${L.date(today).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</h2><span class="row">${next ? `<b class="acc">${gap === 0 ? 'Start today' : gap === 1 ? 'Start tomorrow' : 'Start in ' + gap + ' days'}</b>` : ''}${btn('open', '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.500"/><circle cx="8" cy="17" r="2.500"/></svg>', 'link', 'data-v="settings" aria-label="Settings" style="min-width:44px"')}</span></div>
+    ${L.warnings(D, today).map((w, i) => `<div class="card warn"><p>${esc(w.text)}</p>${w.lighter && i === 0 ? btn('lighter', 'Make today light') : ''}</div>`).join('')}
+    ${L.needsCheck(D, today) ? `<div class="card row"><span><b>Arm check</b><br><span class="mute small">How does it feel after yesterday?</span></span>${btn('open', 'Rate it', 'acton', 'data-v="arm" style="padding:0 18px"')}</div>` : ''}
+    <div class="hero"><div class="big">${T.name}</div><p style="font-size:19px;font-weight:650">${type === 'bullpen' ? D.penGoal + ' pitches' + (short ? ', easy effort' : '') : T.detail}</p><p style="font-size:15px">Why: ${short ? 'it keeps your command sharp without leaving you tired for your start.' : T.why[0].toLowerCase() + T.why.slice(1)}</p>${done ? '<b>Logged for today</b>' : main}</div>
+    <div class="g3">${btn('open', 'Throwing', '', 'data-v="log"')}${btn('open', 'Bullpen', '', 'data-v="pen"')}${btn('open', 'Log a game', '', 'data-v="game"')}${btn('open', 'Arm check', '', 'data-v="arm"')}${btn('open', 'Trends', '', 'data-v="trends"')}${btn('open', 'History', '', 'data-v="history"')}</div>
+    <div><div class="row"><h2>Next 6 days</h2>${btn('open', 'Add a start', 'link', 'data-v="start"')}</div>
+    ${D.shutdown ? '<p class="mute small" style="padding-bottom:10px">Shutdown is on, so the plan is light throwing only. Turn it off in Settings once you\'ve built back up.</p>' : ''}
+    ${days.map((k) => { const t = L.plan(D, k); return `<div class="day"><span>${wk(k)}</span><span class="${t === 'start' ? 'acc' : ''}">${L.TYPES[t].name}</span>${t === 'start' ? '' : `<select data-change="${k}" aria-label="Change ${wk(k)}"><option value="">Change</option>${L.PICKABLE.map((p) => `<option value="${p}">${L.TYPES[p].name}</option>`).join('')}<option value="reset">Normal week</option></select>`}</div>`; }).join('')}</div>
+    ${stale ? `<div class="card row"><span>Save a backup. Your logs are only on this phone.</span>${btn('backup', 'Save', 'acton', 'style="padding:0 18px"')}</div>` : ''}`;
+  },
+  log() {
+    F.level ??= { off: 'Light', light: 'Light', medium: 'Medium' }[L.plan(D, today)] || 'High'; F.count ??= 40; F.dist ??= 90; F.sore ??= [];
+    const step = (k, name, by, unit) => `<div class="row"><h2>${name}</h2><div class="row" style="gap:4px">${btn('step', '−', 'step', `data-k="${k}" data-v="${-by}" aria-label="Less ${name}"`)}<span class="num">${F[k]}${unit}</span>${btn('step', '+', 'step', `data-k="${k}" data-v="${by}" aria-label="More ${name}"`)}</div></div>`;
+    return `${top_('Log throwing')}<div class="stack"><h2>Intensity</h2><div class="g3">${['Light', 'Medium', 'High'].map((v) => btn('level', v, F.level === v ? 'on' : '', `data-v="${v}"`)).join('')}</div></div>
+    ${step('count', 'Throws', 5, '')}${step('dist', 'Max distance', 10, ' ft')}${armPicker()}${btn('saveLog', 'Save', 'main')}`;
+  },
+  arm() { F.sore ??= []; return `${top_('Arm check')}${armPicker()}${btn('saveArm', 'Save', 'main')}`; },
+  penDone() { F.sore ??= []; return `${top_('Nice work', 'open', 'Back').replace('data-act="open"', 'data-act="open" data-v="pen"')}<p class="mute">${D.draft.pitches.length} ${D.draft.pitches.length === 1 ? 'pitch' : 'pitches'} charted. How does your arm feel?</p>${armPicker()}${btn('savePen', 'Save bullpen', 'main')}`; },
+  pen() {
+    D.draft ??= { day: today, type: 'Fastball', batter: 'R', aim: 16, pitches: [] };
+    const P = D.draft, mine = P.pitches.filter((p) => p.type === P.type), c = L.command(mine), last = P.pitches[P.pitches.length - 1];
+    const word = last ? ['hit', 'close'][L.miss(last.aim, last.land)] || 'miss' : '';
+    const rows = ['above the zone', 'high', 'middle height', 'low', 'below the zone'], cols = ['way glove side', 'glove side', 'middle', 'arm side', 'way arm side'];
+    return `<div class="row"><div><span class="big" style="font-size:44px">${P.pitches.length}</span> <span class="mute">of ${D.penGoal} pitches</span></div>${btn('finishPen', P.pitches.length ? 'Finish' : 'Close', '', 'style="padding:0 18px"')}</div>
+    <div class="g4">${['Fastball', 'Sinker', 'Change', 'Slider'].map((t) => btn('ptype', t, P.type === t ? 'on' : '', `data-v="${t}" aria-pressed="${P.type === t}"`)).join('')}</div>
+    <div class="g2"><div><div class="big acc" style="font-size:34px">${c ? c.hit + '%' : '–'}</div><span class="mute small">${P.type} hit</span></div><div><div class="big" style="font-size:34px">${c ? c.close + '%' : '–'}</div><span class="mute small">${P.type} hit or close</span></div></div>
+    <div class="row"><h2>${F.aiming ? 'Tap your new target' : 'Tap where it landed'}</h2>${btn('aim', F.aiming ? 'Cancel' : 'Move target', 'acc', 'style="padding:0 14px"')}</div>
+    <div class="zone ${F.aiming ? 'aiming' : ''}">${[...Array(25)].map((_, i) => { const r = Math.floor(i / 5), x = i % 5, n = mine.filter((p) => p.aim === P.aim && p.land === i).length; return btn('box', n || '', (i === P.aim ? 'aim' : r > 0 && r < 4 && x > 0 && x < 4 ? 'in' : ''), `data-v="${i}" aria-label="${rows[r]}, ${cols[x]}${i === P.aim ? ', target' : ''}"`); }).join('')}</div>
+    <div class="row mute small"><span>Glove side</span><span>Your view from the mound</span><span>Arm side</span></div>
+    <div class="card row" style="padding:8px 8px 8px 14px"><b>${last ? 'Last: ' + last.type + ', ' + word : 'No pitches yet'}</b>${last ? `<span class="row" style="gap:2px">${btn('velo', '−', '', 'data-v="-1" aria-label="Lower velocity" style="width:46px;background:#333336"')}<span class="num" style="min-width:56px;font-size:22px">${last.velo || 'mph'}</span>${btn('velo', '+', '', 'data-v="1" aria-label="Raise velocity" style="width:46px;background:#333336"')}</span>` : ''}</div>
+    <div class="g2">${btn('undo', 'Undo pitch')}${btn('batter', 'Batter: ' + (P.batter === 'R' ? 'Righty' : 'Lefty'))}</div>`;
+  },
+  start() {
+    F.date ??= L.add(today, 1);
+    const have = D.starts.includes(F.date), list = L.aroundStart(D, F.date, today);
+    return `${top_('Add a start')}<label class="stack"><h2>Start date</h2><input type="date" data-date min="${today}" value="${F.date}"></label>
+    ${have ? '<p>You already have a start on this day.</p>' : `<p class="mute">Here's how I'd change the days around it. You can edit any day later.</p>${changeRows(list)}<div class="stack">${btn('addStart', 'Use this plan', 'main', 'data-v="1"')}${btn('addStart', 'Add the start, keep my week')}</div>`}`;
+  },
+  game() {
+    F.sore ??= []; F.date ??= today; F.g ??= {};
+    const f = [['ip', 'Innings'], ['pitches', 'Pitches'], ['strikes', 'Strikes'], ['hits', 'Hits'], ['runs', 'Runs'], ['walks', 'Walks'], ['k', 'Strikeouts'], ['velo', 'Top velo']];
+    const n = [['good', 'What worked', 'Slider to righties'], ['bad', "What didn't", 'Fell behind early'], ['fix', 'What to fix', 'First-pitch strikes']];
+    return `${top_('Log a game')}<label class="stack"><h2>Date</h2><input type="date" data-date max="${today}" value="${F.date}"></label>
+    <div class="g3">${f.map(([k, t]) => `<label class="field">${t}<input data-g="${k}" inputmode="decimal" placeholder="0" value="${esc(F.g[k])}"></label>`).join('')}</div>
+    ${n.map(([k, t, h]) => `<label class="note">${t}<textarea data-g="${k}" placeholder="${h}">${esc(F.g[k])}</textarea></label>`).join('')}${armPicker()}${btn('saveGame', 'Save game', 'main')}`;
+  },
+  after() { return `${top_('Easier days', 'home', 'Skip')}<p>${F.text}</p>${changeRows(F.list)}<div class="stack">${btn('useAfter', 'Use this plan', 'main')}${btn('home', 'Keep my week')}</div>`; },
+  trends() {
+    const v = L.velos(D).slice(-12), best = v.length ? Math.max(...v.map((x) => x.velo)) : null, W = L.weeks(D, today, 6), max = Math.max(1, ...W.map((w) => w.n));
+    const since = L.add(today, -30), all = D.pens.filter((p) => p.day >= since).flatMap((p) => p.pitches);
+    let chart = '';
+    if (v.length > 1) {
+      const lo = Math.min(...v.map((x) => x.velo)) - 1, hi = Math.max(D.veloGoal, best) + 1, y = (n) => 10 + 90 * (hi - n) / (hi - lo), x = (i) => 8 + 294 * i / (v.length - 1);
+      chart = `<svg viewBox="0 0 350 124" role="img" aria-label="Top velocity from ${v[0].velo} to ${v[v.length - 1].velo} mph, goal ${D.veloGoal}"><line x1="0" x2="308" y1="${y(D.veloGoal)}" y2="${y(D.veloGoal)}" stroke="#8a8a90" stroke-width="2" stroke-dasharray="5 5"/><text x="314" y="${y(D.veloGoal) + 5}" fill="#c8c8cc" font-size="14">Goal</text><polyline points="${v.map((p, i) => x(i) + ',' + y(p.velo)).join(' ')}" fill="none" stroke="var(--accent)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/><circle cx="302" cy="${y(v[v.length - 1].velo)}" r="7" fill="var(--accent)"/><text x="0" y="121" fill="#b4b4b8" font-size="13">${mdy(v[0].day)}</text><text x="302" y="121" fill="#b4b4b8" font-size="13" text-anchor="middle">${mdy(v[v.length - 1].day)}</text></svg>`;
+    }
+    const left = best ? D.veloGoal - best : 0, n = L.onPlan(D, today);
+    return `${top_('Trends', 'home', 'Done')}
+    <div class="stack"><div class="row"><div><h2>Top velo</h2><span class="mute small">${best ? left > 0 ? left + ' mph from your goal of ' + D.veloGoal : 'You hit your goal of ' + D.veloGoal : 'Add velo in a bullpen or game to start this'}</span></div>${best ? `<span class="big acc" style="font-size:56px">${best}</span>` : ''}</div>${chart}</div>
+    <div class="stack"><div class="row"><h2>Command</h2><span class="mute small"><b class="acc">Hit</b> / hit or close, last 30 days</span></div>${all.length ? ['Fastball', 'Sinker', 'Change', 'Slider'].map((t) => { const c = L.command(all.filter((p) => p.type === t)); return c ? `<div><div class="row"><b>${t} <span class="mute small" style="font-weight:400">${c.n} ${c.n === 1 ? 'pitch' : 'pitches'}</span></b><b><span class="acc">${c.hit}%</span> / ${c.close}%</b></div><div class="bar" style="margin:5px 0"><i style="width:${c.close}%"></i><i style="width:${c.hit}%"></i></div><span class="mute small">${c.way}</span></div>` : ''; }).join('') : '<p class="mute">Chart a bullpen to see this.</p>'}</div>
+    <div class="stack"><div><h2>Workload and arm feel</h2><span class="mute small">Throws each week, with your average arm feel on top</span></div>${W.some((w) => w.n) ? `<div class="weeks">${W.map((w) => `<div><b class="acc">${w.feel ?? ''}</b><i style="height:${Math.round(90 * w.n / max)}px"></i><b>${w.n}</b><br><span class="mute small">${mdy(w.from)}</span></div>`).join('')}</div>` : '<p class="mute">Log some throwing to see this.</p>'}</div>
+    <div class="card row"><div><h2>On plan</h2><span class="mute small">Rest days count too</span></div><span class="big" style="font-size:40px">${n} ${n === 1 ? 'day' : 'days'}</span></div>`;
+  },
+  history() {
+    const arm = (e) => `Arm ${e.feel}/10, ${e.sore.length ? 'sore: ' + e.sore.join(', ').toLowerCase() : 'no soreness'}`;
+    const all = [
+      ...D.logs.map((e) => ({ e, l: 'logs', t: `${e.level} throwing`, s: `${e.count} throws, ${e.dist} ft. ${arm(e)}` })),
+      ...D.checks.map((e) => ({ e, l: 'checks', t: 'Arm check', s: arm(e) })),
+      ...D.pens.map((e) => { const c = L.command(e.pitches); return { e, l: 'pens', t: 'Bullpen', s: `${e.pitches.length} pitches, ${c.hit}% hit, ${c.close}% hit or close. ${arm(e)}` }; }),
+      ...D.games.map((e) => ({ e, l: 'games', t: 'Game', s: `${e.ip || 0} IP, ${e.pitches || 0} pitches, ${e.hits || 0} H, ${e.runs || 0} R, ${e.walks || 0} BB, ${e.k || 0} K${e.velo ? ', top ' + e.velo : ''}. ${arm(e)}${['good', 'bad', 'fix'].filter((k) => e[k]).map((k) => `<br>${{ good: 'Worked', bad: "Didn't work", fix: 'Fix' }[k]}: ${esc(e[k])}`).join('')}` }))
+    ].sort((a, b) => a.e.day < b.e.day ? 1 : a.e.day > b.e.day ? -1 : 0);
+    return `${top_('History', 'home', 'Done')}${all.length ? all.map((x) => `<div class="card row"><div><b>${x.t}, ${mdy(x.e.day)}</b><br><span class="mute small">${x.s}</span></div>${btn('del', 'Delete', 'link', `data-l="${x.l}" data-v="${x.e.id}" aria-label="Delete ${x.t} on ${mdy(x.e.day)}"`)}</div>`).join('') : '<p class="mute">Nothing logged yet.</p>'}`;
+  },
+  settings() {
+    const names = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    const num = (k, t) => `<label class="set">${t}<input type="number" inputmode="numeric" data-num="${k}" value="${D[k]}"></label>`;
+    return `${top_('Settings', 'home', 'Done')}
+    <div class="card"><label class="set"><span><b>Shutdown</b><br><span class="mute small">Light throwing Monday, Wednesday and Friday only. Turning it off goes straight to your full week, so build up first.</span></span><input type="checkbox" data-shutdown ${D.shutdown ? 'checked' : ''}></label></div>
+    <div class="stack"><h2>Normal week</h2><div class="card">${[1, 2, 3, 4, 5, 6, 0].map((i) => `<label class="set">${names[i]}<select data-week="${i}">${L.PICKABLE.map((p) => `<option value="${p}" ${D.week[i] === p ? 'selected' : ''}>${L.TYPES[p].name}</option>`).join('')}</select></label>`).join('')}</div></div>
+    <div class="stack"><h2>Starts</h2><div class="card">${D.starts.filter((s) => s >= today).map((s) => `<div class="set">${L.short(s)}${btn('delStart', 'Remove', 'link', `data-v="${s}"`)}</div>`).join('') || '<span class="mute">No starts coming up</span>'}</div></div>
+    <div class="stack"><h2>Numbers</h2><div class="card">${num('penGoal', 'Pitches in a bullpen')}${num('veloGoal', 'Velo goal')}<label class="set"><span>Game pitch limit<br><span class="mute small">95 at ages 15-16, 105 at 17 and up</span></span><select data-max><option ${D.maxPitches === 95 ? 'selected' : ''}>95</option><option ${D.maxPitches === 105 ? 'selected' : ''}>105</option></select></label></div></div>
+    <div class="stack"><h2>Backup</h2><p class="mute small">Your logs are only on this phone. Save a backup to Files every week or so.${D.backedUp ? ' Last one: ' + mdy(D.backedUp) + '.' : ''}</p><div class="g2">${btn('backup', 'Save a backup')}${btn('pick', 'Restore a backup')}</div><input type="file" id="file" accept=".json,application/json" hidden></div>`;
+  }
+};
+
+const ICON = { home: '<path d="M3 11l9-8 9 8v10H3z"/>', throw: '<circle cx="12" cy="12" r="9"/><path d="M6 5.500c3 4 3 9 0 13M18 5.500c-3 4-3 9 0 13"/>', lift: '<path d="M2 12h20M6 6v12M18 6v12"/>', recruit: '<path d="M3 6h18v13H3zM3 7l9 7 9-7"/>' };
+const TABS = [['home', 'Home'], ['throw', 'Throwing'], ['lift', 'Lifting'], ['recruit', 'Recruiting']];
+function draw() {
+  const root = tab === 'throw' && view === 'today';
+  $('main').className = tab !== 'throw' || root ? '' : 'full';
+  $('main').innerHTML = tab === 'throw' ? views[view]() : `<h1>${TABS.find((t) => t[0] === tab)[1]}</h1><p class="mute">${tab === 'lift' ? 'Designed. This gets built next.' : 'Not designed yet.'}</p>`;
+  $('nav').style.display = tab !== 'throw' || root ? '' : 'none';
+  $('nav').innerHTML = TABS.map(([k, t]) => `<button data-act="tab" data-v="${k}" class="${k === tab ? 'sel' : ''}" ${k === tab ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">${ICON[k]}</svg>${t}</button>`).join('');
+}
+
+const needFeel = () => { if (F.feel) return false; toast('Rate your arm from 1 to 10 first'); return true; };
+const acts = {
+  tab: (v) => { tab = v; go('today'); }, home: () => go('today'), open: (v) => go(v),
+  feel: (v) => { F.feel = +v; draw(); },
+  sore: (v) => { F.sore = !v ? [] : F.sore.includes(v) ? F.sore.filter((x) => x !== v) : [...F.sore, v]; draw(); },
+  level: (v) => { F.level = v; draw(); },
+  step: (v, b) => { const k = b.dataset.k; F[k] = Math.max(0, F[k] + +v); draw(); },
+  lighter: () => { D.changes[today] = 'light'; save(); draw(); toast('Today is now a light day'); },
+  saveLog: () => { if (needFeel()) return; D.logs.push({ id: id(), day: today, level: F.level, count: F.count, dist: F.dist, feel: F.feel, sore: F.sore }); if (save()) toast('Saved'); go('today'); },
+  saveArm: () => { if (needFeel()) return; D.checks = D.checks.filter((c) => c.day !== today); D.checks.push({ id: id(), day: today, feel: F.feel, sore: F.sore }); if (save()) toast('Saved'); go('today'); },
+  ptype: (v) => { D.draft.type = v; save(); draw(); }, aim: () => { F.aiming = !F.aiming; draw(); },
+  box: (v) => { const P = D.draft; if (F.aiming) { P.aim = +v; F.aiming = false; } else P.pitches.push({ type: P.type, aim: P.aim, land: +v, batter: P.batter, velo: null }); save(); draw(); },
+  velo: (v) => {
+    const all = D.draft.pitches, p = all[all.length - 1], prev = all.slice(0, -1).reverse().find((x) => x.type === p.type && x.velo);
+    p.velo = p.velo ? p.velo + +v : prev ? prev.velo : { Fastball: 85, Sinker: 83, Change: 75, Slider: 72 }[p.type]; save(); draw();
+  },
+  undo: () => { D.draft.pitches.pop(); save(); draw(); }, batter: () => { D.draft.batter = D.draft.batter === 'R' ? 'L' : 'R'; save(); draw(); },
+  finishPen: () => { if (D.draft.pitches.length) return go('penDone'); D.draft = null; save(); go('today'); },
+  savePen: () => { if (needFeel()) return; D.pens.push({ id: id(), day: D.draft.day, pitches: D.draft.pitches, feel: F.feel, sore: F.sore }); D.draft = null; if (save()) toast('Bullpen saved'); go('today'); },
+  addStart: (v) => { L.addStart(D, F.date, v ? L.aroundStart(D, F.date, today) : []); if (save()) toast('Start added'); go('today'); },
+  saveGame: () => {
+    if (needFeel()) return;
+    const g = { id: id(), day: F.date, feel: F.feel, sore: F.sore };
+    for (const k of ['pitches', 'strikes', 'hits', 'runs', 'walks', 'k', 'velo', 'ip']) { const n = parseFloat(F.g[k]); if (n >= 0) g[k] = n; }
+    for (const k of ['good', 'bad', 'fix']) if (F.g[k]) g[k] = F.g[k];
+    if (!g.pitches) return toast('Add your pitch count. The rest days come from it.');
+    if (g.strikes > g.pitches) return toast("Strikes can't be more than pitches");
+    D.games.push(g); save();
+    const total = D.games.filter((x) => x.day === g.day).reduce((s, x) => s + (x.pitches || 0), 0), list = L.afterGame(D, g.day, total, today), rest = L.restDays(total);
+    toast(total > D.maxPitches ? `Saved. That's over your ${D.maxPitches}-pitch limit.` : 'Game saved');
+    if (list.length) go('after', { list, text: `You threw ${total} pitches, so you need ${rest} rest ${rest === 1 ? 'day' : 'days'} before you pitch in a game again. Here's how I'd change your throwing.` }); else go('today');
+  },
+  useAfter: () => { F.list.forEach((c) => { D.changes[c.day] = c.to; }); if (save()) toast('Plan updated'); go('today'); },
+  del: (v, b) => { if (!confirm("Delete this? You can't undo it.")) return; D[b.dataset.l] = D[b.dataset.l].filter((e) => e.id !== v); save(); draw(); },
+  delStart: (v) => { if (!confirm('Remove this start?')) return; L.removeStart(D, v); save(); draw(); },
+  pick: () => $('#file').click(),
+  backup: async () => {
+    const before = D.backedUp; D.backedUp = today;
+    const name = `baseball-hq-${today}.json`, file = new File([JSON.stringify(D)], name, { type: 'application/json' });
+    try {
+      if (navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file] });
+      else { const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
+      save(); draw();
+    } catch (e) { D.backedUp = before; if (e.name !== 'AbortError') toast("Couldn't save the backup. Try again."); }
+  }
+};
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b) acts[b.dataset.act](b.dataset.v || '', b); });
+document.addEventListener('input', (e) => { const k = e.target.dataset.g; if (k) F.g[k] = e.target.value; });
+document.addEventListener('change', async (e) => {
+  const t = e.target, d = t.dataset;
+  if (d.change) { if (t.value === 'reset') delete D.changes[d.change]; else if (t.value) D.changes[d.change] = t.value; save(); draw(); }
+  else if ('date' in d) { if (t.value) F.date = t.value; if (view === 'start' && F.date < today) F.date = today; if (view === 'game' && F.date > today) F.date = today; draw(); }
+  else if (d.week) { D.week[+d.week] = t.value; save(); }
+  else if ('shutdown' in d) { D.shutdown = t.checked; save(); }
+  else if ('max' in d) { D.maxPitches = +t.value; save(); }
+  else if (d.num) { const n = parseInt(t.value, 10); if (n > 0 && n < 200) D[d.num] = n; save(); draw(); }
+  else if (t.id === 'file' && t.files[0]) {
+    const next = L.readBackup(await t.files[0].text()); t.value = '';
+    if (!next) return toast("That file isn't a backup from this app");
+    if (confirm('Replace everything in the app with this backup?')) { D = next; L.remember(D, today); if (save()) toast('Backup restored'); go('today'); }
+  }
+});
+function wake() {
+  const now = L.key(new Date()), changed = now !== today; today = now; L.remember(D, today); save();
+  if (changed && view === 'today') draw();
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
+wake(); draw();
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

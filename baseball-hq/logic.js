@@ -1,0 +1,168 @@
+/* The plan rules. No screens in here, so they can be tested on their own. */
+const Logic = (() => {
+  const TYPES = {
+    off: { name: 'Off', detail: 'No throwing today', effort: 0, why: 'Your arm gets stronger when it recovers. Taking the day off counts as following the plan.' },
+    light: { name: 'Light', detail: 'Easy catch, low effort', effort: 1, why: 'It keeps your arm moving without adding much stress.' },
+    medium: { name: 'Medium', detail: 'Catch at a moderate effort', effort: 2, why: "It's a step between easy days and hard days." },
+    longtoss: { name: 'Long toss', detail: 'High intent', effort: 3, why: 'High-intent days are where you push velocity, so easier days go around them.' },
+    bullpen: { name: 'Bullpen', detail: 'Work on hitting your spots', effort: 3, why: 'Command comes from throwing to a target off the mound.' },
+    start: { name: 'Start', detail: 'Game day', effort: 4, why: 'This is what the rest of the week was for.' }
+  };
+  const PICKABLE = ['off', 'light', 'medium', 'longtoss', 'bullpen'];
+  const ELBOW = 'Inner elbow';
+  const START_RULES = [
+    [-3, 'bullpen', 'Short and easy, 3 days out'], [-2, 'light', 'Stay loose'], [-1, 'light', 'Stay fresh'],
+    [1, 'off', 'Recover'], [2, 'light', 'Build back up'], [3, 'medium', 'Build back up']
+  ];
+  // Sunday first
+  const fresh = () => ({
+    v: 1, week: ['light', 'longtoss', 'off', 'light', 'medium', 'bullpen', 'off'], shutdown: true,
+    changes: {}, starts: [], logs: [], checks: [], pens: [], games: [], past: {}, first: null,
+    penGoal: 25, maxPitches: 95, veloGoal: 88, draft: null, backedUp: null
+  });
+
+  const pad = (n) => String(n).padStart(2, '0');
+  const key = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  const date = (k) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d, 12); };
+  const add = (k, n) => { const d = date(k); d.setDate(d.getDate() + n); return key(d); };
+  const between = (a, b) => Math.round((date(b) - date(a)) / 864e5);
+  const weekday = (k) => date(k).getDay();
+
+  function plan(D, day, today) {
+    if (today && day < today && D.past[day]) return D.past[day];
+    if (D.starts.includes(day)) return 'start';
+    if (D.changes[day]) return D.changes[day];
+    if (D.shutdown) return [1, 3, 5].includes(weekday(day)) ? 'light' : 'off';
+    return D.week[weekday(day)];
+  }
+  /* Remembers what the plan was on past days, so changing your week later doesn't rewrite history. */
+  function remember(D, today) {
+    if (!D.first) D.first = today;
+    for (let k = D.first; k < today; k = add(k, 1)) if (!D.past[k]) D.past[k] = plan(D, k);
+  }
+
+  function aroundStart(D, start, today) {
+    const others = D.starts.filter((s) => s !== start), out = [];
+    for (const [n, type, why] of START_RULES) {
+      const day = add(start, n);
+      if (day < today || others.includes(day)) continue;
+      const recovering = others.some((s) => between(s, day) >= 1 && between(s, day) <= 2);
+      const preparing = others.some((s) => between(day, s) >= 1 && between(day, s) <= 2);
+      if (n < 0 && recovering) continue;
+      if (TYPES[type].effort > 1 && preparing) continue;
+      out.push({ day, from: plan(D, day), to: type, why });
+    }
+    return out;
+  }
+  function addStart(D, start, list) {
+    if (!D.starts.includes(start)) D.starts.push(start);
+    D.starts.sort();
+    list.forEach((c) => { D.changes[c.day] = c.to; });
+  }
+  function removeStart(D, start) {
+    D.starts = D.starts.filter((s) => s !== start);
+    for (const [n, type] of START_RULES) { const k = add(start, n); if (D.changes[k] === type) delete D.changes[k]; }
+  }
+
+  /* Florida high school rule for ages 15 to 18, the same as MLB Pitch Smart. */
+  const restDays = (p) => p >= 76 ? 4 : p >= 61 ? 3 : p >= 46 ? 2 : p >= 31 ? 1 : 0;
+
+  /* After a game: easier days while you owe rest. Only ever makes a day easier. */
+  function afterGame(D, day, pitches, today) {
+    const rest = restDays(pitches), out = [];
+    for (let n = 1; n <= Math.max(1, rest) + 1; n++) {
+      const k = add(day, n);
+      if (k < today || D.starts.includes(k)) continue;
+      const to = rest === 0 ? 'light' : n === 1 ? 'off' : n <= Math.max(2, rest) ? 'light' : 'medium';
+      const from = plan(D, k);
+      if (rest === 0 && n > 1) continue;
+      if (TYPES[from].effort > TYPES[to].effort) out.push({ day: k, from, to, why: n === 1 ? 'Recover' : n <= rest ? 'Still resting' : 'Build back up' });
+    }
+    return out;
+  }
+
+  const armEntries = (D) => [...D.logs, ...D.checks, ...D.pens, ...D.games].filter((e) => e.feel);
+  function warnings(D, today) {
+    const out = [], recent = add(today, -2), now = plan(D, today), entries = armEntries(D);
+    const lighter = TYPES[now].effort > 1 && now !== 'start';
+    if (entries.some((e) => e.day >= recent && (e.sore || []).includes(ELBOW)))
+      out.push({ text: 'You marked inner elbow soreness. Take it seriously. Get it checked if it comes back or hurts while you throw.', lighter });
+    const low = {};
+    entries.forEach((e) => { low[e.day] = Math.min(low[e.day] || 10, e.feel); });
+    const days = Object.keys(low).sort(), last = days[days.length - 1];
+    if (last && last >= recent) {
+      const f = days.slice(-3).map((d) => low[d]);
+      if (low[last] <= 5) out.push({ text: 'You last rated your arm ' + low[last] + ' out of 10. A lighter day would help it recover.', lighter });
+      else if (f.length === 3 && f[0] > f[1] && f[1] > f[2]) out.push({ text: 'Your arm rating has dropped three times in a row. A lighter day would help it recover.', lighter });
+    }
+    const owed = {};
+    D.games.forEach((g) => { owed[g.day] = (owed[g.day] || 0) + (g.pitches || 0); });
+    for (const [day, p] of Object.entries(owed)) {
+      const rest = restDays(p), ready = add(day, rest + 1);
+      if (!rest || today <= day || today >= ready) continue;
+      const clash = D.starts.find((s) => s >= today && s < ready);
+      out.push({ text: 'You threw ' + p + ' pitches on ' + short(day) + '. You need ' + rest + (rest === 1 ? ' rest day' : ' rest days') + ', so you can pitch in a game again on ' + short(ready) + '.' + (clash ? ' Your start on ' + short(clash) + ' is too soon.' : ''), lighter });
+    }
+    return out;
+  }
+  const short = (k) => date(k).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
+
+  const threw = (D, k) => [D.logs, D.pens, D.games].some((l) => l.some((e) => e.day === k));
+  const needsCheck = (D, today) => {
+    const y = add(today, -1);
+    const hard = D.pens.some((e) => e.day === y) || D.games.some((e) => e.day === y);
+    return hard && !D.checks.some((e) => e.day === today);
+  };
+  /* Days on plan in a row. Rest days count. Today only counts once it's done. */
+  function onPlan(D, today) {
+    let n = 0;
+    const ok = (k) => plan(D, k, today) === 'off' ? !threw(D, k) : threw(D, k);
+    if (plan(D, today) !== 'off' && threw(D, today)) n++;
+    for (let k = add(today, -1); D.first && k >= D.first && ok(k); k = add(k, -1)) n++;
+    return n;
+  }
+
+  /* Boxes are numbered 0 to 24, left to right and top to bottom. */
+  const miss = (a, b) => Math.max(Math.abs(a % 5 - b % 5), Math.abs(Math.floor(a / 5) - Math.floor(b / 5)));
+  function command(pitches) {
+    const n = pitches.length;
+    if (!n) return null;
+    const off = pitches.filter((p) => miss(p.aim, p.land) > 0), way = { 'glove side': 0, 'arm side': 0, high: 0, low: 0 };
+    off.forEach((p) => {
+      const x = p.land % 5 - p.aim % 5, y = Math.floor(p.land / 5) - Math.floor(p.aim / 5);
+      if (x < 0) way['glove side']++; if (x > 0) way['arm side']++;
+      if (y < 0) way.high++; if (y > 0) way.low++;
+    });
+    const top = Object.entries(way).sort((a, b) => b[1] - a[1]);
+    return {
+      n, hit: Math.round(100 * (n - off.length) / n),
+      close: Math.round(100 * pitches.filter((p) => miss(p.aim, p.land) <= 1).length / n),
+      way: off.length >= 3 && top[0][1] > top[1][1] ? 'Misses mostly ' + top[0][0] : off.length >= 3 ? 'Misses are spread out' : ''
+    };
+  }
+  function velos(D) {
+    const best = {};
+    D.games.forEach((g) => { if (g.velo) best[g.day] = Math.max(best[g.day] || 0, g.velo); });
+    D.pens.forEach((p) => p.pitches.forEach((x) => { if (x.velo) best[p.day] = Math.max(best[p.day] || 0, x.velo); }));
+    return Object.keys(best).sort().map((day) => ({ day, velo: best[day] }));
+  }
+  function weeks(D, today, count) {
+    const monday = add(today, -((weekday(today) + 6) % 7)), out = [];
+    for (let i = count - 1; i >= 0; i--) {
+      const from = add(monday, -7 * i), to = add(from, 7), inside = (e) => e.day >= from && e.day < to;
+      const n = D.logs.filter(inside).reduce((s, e) => s + e.count, 0) + D.pens.filter(inside).reduce((s, e) => s + e.pitches.length, 0) + D.games.filter(inside).reduce((s, e) => s + (e.pitches || 0), 0);
+      const f = armEntries(D).filter(inside).map((e) => e.feel);
+      out.push({ from, n, feel: f.length ? Math.round(f.reduce((a, b) => a + b, 0) / f.length) : null });
+    }
+    return out;
+  }
+  /* Accepts only a real backup from this app. */
+  function readBackup(text) {
+    let d; try { d = JSON.parse(text); } catch (e) { return null; }
+    if (!d || d.v !== 1 || !Array.isArray(d.week) || d.week.length !== 7 || !d.week.every((t) => PICKABLE.includes(t))) return null;
+    for (const k of ['starts', 'logs', 'checks', 'pens', 'games']) if (!Array.isArray(d[k])) return null;
+    return { ...fresh(), ...d };
+  }
+  return { TYPES, PICKABLE, ELBOW, fresh, key, date, add, between, weekday, plan, remember, aroundStart, addStart, removeStart, restDays, afterGame, warnings, threw, needsCheck, onPlan, miss, command, velos, weeks, readBackup, short };
+})();
+if (typeof module !== 'undefined') module.exports = Logic;
