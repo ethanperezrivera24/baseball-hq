@@ -1,6 +1,6 @@
 # Baseball HQ
 
-A throwing tracker that runs in the browser. There's no server and no account. Everything you log stays on your phone.
+A throwing and lifting tracker that runs in the browser. There's no server and no account. Everything you log stays on your phone.
 
 The live copy is on Cloudflare, which updates by itself after each push. `wrangler.jsonc` and `.assetsignore` are its settings. The steps below are for GitHub Pages, if you ever want to use that instead.
 
@@ -25,7 +25,7 @@ Settings > Save a backup, then Save to Files. Deleting the icon can delete the d
 Copy the new files over the old ones, commit and push. The logs on the phone aren't touched.
 
 ## Files
-- `logic.js`: the plan, rest and warning rules
+- `logic.js`: the throwing plan, rest rules, workouts and streak
 - `app.js`: the screens
-- `style.css`: the look. The main color is `--accent` on the first line
+- `style.css`: the look. The colors are `--accent` on the first two lines
 - `sw.js`: lets it open with no signal

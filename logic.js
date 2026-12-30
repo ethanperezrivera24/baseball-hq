@@ -10,14 +10,13 @@ const Logic = (() => {
   };
   const PICKABLE = ['off', 'light', 'medium', 'longtoss', 'bullpen'];
   const ELBOW = 'Inner elbow';
-  /* Every pitch, with a rough starting speed. The speed is only used until you enter your own. */
   const PITCHES = {
-    Fastballs: { '4-Seam': 85, '2-Seam': 83, 'Sinker': 83, 'Running Fastball': 83, 'Cutter': 80, 'Splinker': 81 },
-    'Breaking balls': { 'Slider': 72, 'Sweeper': 71, 'Slurve': 71, 'Curveball': 70, '12-6 Curve': 69, 'Sweeping Curve': 69, 'Knuckle-Curve': 71 },
-    'Off-speed': { 'Changeup': 75, 'Circle Change': 75, 'Vulcan Change': 75, 'Kick Change': 75, 'Splitter': 77, 'Forkball': 74, 'Palmball': 72, 'Screwball': 71 },
-    Specialty: { 'Knuckleball': 62, 'Eephus': 50 }
+    Fastballs: ['4-Seam', '2-Seam', 'Sinker', 'Running Fastball', 'Cutter', 'Splinker'],
+    'Breaking balls': ['Slider', 'Sweeper', 'Slurve', 'Curveball', '12-6 Curve', 'Sweeping Curve', 'Knuckle-Curve'],
+    'Off-speed': ['Changeup', 'Circle Change', 'Vulcan Change', 'Kick Change', 'Splitter', 'Forkball', 'Palmball', 'Screwball'],
+    Specialty: ['Knuckleball', 'Eephus']
   };
-  const SPEED = Object.assign({}, ...Object.values(PITCHES)), ALL_PITCHES = Object.keys(SPEED);
+  const ALL_PITCHES = Object.values(PITCHES).flat();
   const RENAMED = { Fastball: '4-Seam', Change: 'Changeup' };
   const START_RULES = [
     [-3, 'bullpen', 'Short and easy, 3 days out'], [-2, 'light', 'Stay loose'], [-1, 'light', 'Stay fresh'],
@@ -27,7 +26,9 @@ const Logic = (() => {
   const fresh = () => ({
     v: 1, week: ['light', 'longtoss', 'off', 'light', 'medium', 'bullpen', 'off'], shutdown: true,
     changes: {}, starts: [], logs: [], checks: [], pens: [], games: [], past: {}, first: null,
-    arsenal: ['4-Seam', 'Sinker', 'Slider', 'Changeup'], penGoal: 25, maxPitches: 95, veloGoal: 88, draft: null, backedUp: null
+    arsenal: ['4-Seam', 'Sinker', 'Slider', 'Changeup'], penGoal: 25, maxPitches: 95, veloGoal: 88, draft: null, backedUp: null,
+    liftWeek: ['off', 'lower', 'off', 'upper', 'off', 'full', 'off'], liftMoves: {}, liftPast: {}, liftFirst: null, lifts: [], work: null, weights: {},
+    liftPick: ['Trap bar deadlift', 'Split squat', 'Dumbbell bench press', 'Chest-supported row']
   });
 
   const pad = (n) => String(n).padStart(2, '0');
@@ -48,6 +49,8 @@ const Logic = (() => {
   function remember(D, today) {
     if (!D.first) D.first = today;
     for (let k = D.first; k < today; k = add(k, 1)) if (!D.past[k]) D.past[k] = plan(D, k);
+    if (!D.liftFirst) D.liftFirst = today;
+    for (let k = D.liftFirst; k < today; k = add(k, 1)) if (!D.liftPast[k]) D.liftPast[k] = liftPlan(D, k);
   }
 
   function aroundStart(D, start, today) {
@@ -149,11 +152,6 @@ const Logic = (() => {
       way: off.length >= 3 && top[0][1] > top[1][1] ? 'Misses mostly ' + top[0][0] : off.length >= 3 ? 'Misses are spread out' : ''
     };
   }
-  /* Your last speed for a pitch, or a rough guess the first time. */
-  function lastVelo(D, type) {
-    const all = [...D.pens.flatMap((p) => p.pitches), ...(D.draft ? D.draft.pitches : [])].filter((p) => p.type === type && p.velo);
-    return all.length ? all[all.length - 1].velo : SPEED[type];
-  }
   function velos(D) {
     const best = {};
     D.games.forEach((g) => { if (g.velo) best[g.day] = Math.max(best[g.day] || 0, g.velo); });
@@ -170,6 +168,76 @@ const Logic = (() => {
     }
     return out;
   }
+  /* ---------- Lifting ---------- */
+  const lift = (name, sets, reps, o = {}) => ({ name, sets, reps, ...o });
+  const each = { each: true }, boom = { boom: true };
+  const WORKOUTS = {
+    lower: { name: 'Lower', level: 'Hardest', list: [
+      lift('Box jump', 3, 3, boom), lift('Lateral bound', 3, 3, { ...boom, ...each }), lift('Trap bar deadlift', 4, 5), lift('Split squat', 3, 6, { ...each, full: 'Rear-foot elevated split squat' }),
+      lift('Romanian deadlift', 3, 8), lift('Side lunge', 2, 8, each), lift('Pallof press', 3, 10, each)] },
+    upper: { name: 'Upper', level: 'Medium', list: [
+      lift('Med ball slam', 3, 5, boom), lift('Dumbbell bench press', 3, 8), lift('Chest-supported row', 4, 8), lift('Lat pulldown', 3, 8),
+      lift('Landmine press', 3, 8, each), lift('Face pull', 3, 15), lift('Cable external rotation', 2, 15, each)] },
+    full: { name: 'Full body', level: 'Lightest', list: [
+      lift('Med ball rotational throw', 3, 4, { ...boom, ...each }), lift('Goblet squat', 2, 6), lift('One-arm dumbbell row', 2, 8, each), lift('Push-up', 2, 10, { body: true })] }
+  };
+  const LIFT_NAMES = Object.values(WORKOUTS).flatMap((w) => w.list).filter((l) => !l.boom && !l.body).map((l) => l.name);
+
+  /* Hardest right after a start, lightest right before one, nothing the day before or the day of. */
+  function liftPlan(D, day, today) {
+    if (today && day < today && D.liftPast[day]) return D.liftPast[day];
+    if (D.starts.includes(day) || D.starts.includes(add(day, 1))) return 'off';
+    if (D.liftMoves[day]) return D.liftMoves[day];
+    const prev = D.starts.filter((s) => s < day && between(s, day) <= 6).pop(), next = D.starts.find((s) => s > day);
+    const left = next ? between(day, next) : 99;
+    let type;
+    if (prev) type = { 1: 'lower', 3: 'upper', 5: 'full' }[between(prev, day)] || 'off';
+    else type = D.liftWeek[weekday(day)];
+    if (type === 'off') return type;
+    return left === 2 || (left === 3 && type === 'lower') ? 'full' : type;
+  }
+  const liftDone = (D, k) => D.lifts.some((e) => e.day === k);
+  /* Rest days in the next week where a workout could go. */
+  function moveTargets(D, from, today) {
+    const out = [];
+    for (let n = 0; n <= 6; n++) {
+      const k = add(today, n);
+      if (k !== from && liftPlan(D, k) === 'off' && !liftDone(D, k) && !D.starts.includes(k) && !D.starts.includes(add(k, 1))) out.push(k);
+    }
+    return out;
+  }
+  function moveLift(D, from, to) { const type = liftPlan(D, from); D.liftMoves[from] = 'off'; D.liftMoves[to] = type; }
+  /* Did a workout on a different day than planned? Trade the days, so it isn't counted as a miss later. */
+  function settleLift(D, day, type) {
+    const planned = liftPlan(D, day);
+    if (planned === type) return;
+    for (let n = 1; n <= 6; n++) {
+      const k = add(day, n);
+      if (liftPlan(D, k) === type) { D.liftMoves[k] = planned; D.liftMoves[day] = type; return; }
+    }
+  }
+  /* Workouts since the last planned one you missed. Rest days don't matter. */
+  function liftStreak(D, today) {
+    let missed = '';
+    for (let k = D.liftFirst || today; k < today; k = add(k, 1)) if (liftPlan(D, k, today) !== 'off' && !liftDone(D, k)) missed = k;
+    return new Set(D.lifts.filter((e) => e.day > missed).map((e) => e.day)).size;
+  }
+  const byDay = (a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : 0;
+  const lastSets = (D, name) => {
+    const e = [...D.lifts].sort(byDay).reverse().find((x) => (x.sets[name] || []).some((s) => s.w !== undefined));
+    return e ? e.sets[name].filter((s) => s.w !== undefined) : [];
+  };
+  /* Best set of each workout: heaviest, then most reps. */
+  const liftHistory = (D, name) => [...D.lifts].sort(byDay).map((e) => {
+    const s = (e.sets[name] || []).filter((x) => x.w > 0).sort((a, b) => b.w - a.w || b.r - a.r)[0];
+    return s && { day: e.day, w: s.w, r: s.r };
+  }).filter(Boolean);
+  function weekWeights(D) {
+    const weeks = {};
+    Object.entries(D.weights).forEach(([k, w]) => { const m = add(k, -((weekday(k) + 6) % 7)); (weeks[m] ??= []).push(w); });
+    return Object.keys(weeks).sort().map((from) => ({ from, avg: Math.round(10 * weeks[from].reduce((a, b) => a + b, 0) / weeks[from].length) / 10, n: weeks[from].length }));
+  }
+
   /* Accepts only a real backup from this app. */
   function readBackup(text) {
     let d; try { d = JSON.parse(text); } catch (e) { return null; }
@@ -182,8 +250,14 @@ const Logic = (() => {
     if (D.draft) { fix(D.draft); D.draft.pitches.forEach(fix); }
     D.arsenal = ALL_PITCHES.filter((p) => Array.isArray(D.arsenal) && D.arsenal.includes(p));
     if (!D.arsenal.length) D.arsenal = fresh().arsenal;
+    const plain = (o) => o && typeof o === 'object' && !Array.isArray(o);
+    for (const k of ['liftMoves', 'liftPast', 'weights']) if (!plain(D[k])) D[k] = {};
+    if (!Array.isArray(D.lifts)) D.lifts = [];
+    if (!Array.isArray(D.liftWeek) || D.liftWeek.length !== 7 || !D.liftWeek.every((t) => t === 'off' || WORKOUTS[t])) D.liftWeek = fresh().liftWeek;
+    if (D.work && !WORKOUTS[D.work.type]) D.work = null;
+    D.liftPick = Array.isArray(D.liftPick) ? D.liftPick.filter((n) => LIFT_NAMES.includes(n)).slice(0, 4) : fresh().liftPick;
     return D;
   }
-  return { PITCHES, ALL_PITCHES, lastVelo, TYPES, PICKABLE, ELBOW, fresh, key, date, add, between, weekday, plan, remember, aroundStart, addStart, removeStart, restDays, afterGame, warnings, threw, needsCheck, onPlan, miss, command, velos, weeks, readBackup, short };
+  return { PITCHES, ALL_PITCHES, WORKOUTS, LIFT_NAMES, liftPlan, liftDone, moveTargets, moveLift, settleLift, liftStreak, lastSets, liftHistory, weekWeights, TYPES, PICKABLE, ELBOW, fresh, key, date, add, between, weekday, plan, remember, aroundStart, addStart, removeStart, restDays, afterGame, warnings, threw, needsCheck, onPlan, miss, command, velos, weeks, readBackup, short };
 })();
 if (typeof module !== 'undefined') module.exports = Logic;
