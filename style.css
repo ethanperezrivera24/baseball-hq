@@ -17,6 +17,7 @@ button.link { background: none; color: var(--accent); min-height: 44px; padding:
 button.on { background: #fff; color: #000; } button.acton { background: var(--accent); color: #000; }
 .g2, .g3, .g4, .g5 { display: grid; gap: 8px; } .g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); } .g4 { grid-template-columns: repeat(4, minmax(0, 1fr)); } .g5 { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
 .g3 button { font-size: 15px; } .g4 button { font-size: 15px; padding: 0 2px; }
+.types button { font-size: 14px; line-height: 1.1; }
 .card { background: var(--card); border-radius: 18px; padding: 16px; }
 .hero { background: var(--accent); color: #000; border-radius: 22px; padding: 20px; display: flex; flex-direction: column; gap: 12px; }
 .hero .big { font-size: 62px; } .hero button { background: #000; color: #fff; min-height: 52px; font-size: 18px; } .hero button.alt { background: rgba(0,0,0,.14); color: #000; }

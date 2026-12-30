@@ -61,18 +61,24 @@ const views = {
   arm() { F.sore ??= []; return `${top_('Arm check')}${armPicker()}${btn('saveArm', 'Save', 'main')}`; },
   penDone() { F.sore ??= []; return `${top_('Nice work', 'open', 'Back').replace('data-act="open"', 'data-act="open" data-v="pen"')}<p class="mute">${D.draft.pitches.length} ${D.draft.pitches.length === 1 ? 'pitch' : 'pitches'} charted. How does your arm feel?</p>${armPicker()}${btn('savePen', 'Save bullpen', 'main')}`; },
   pen() {
-    D.draft ??= { day: today, type: 'Fastball', batter: 'R', aim: 16, pitches: [] };
+    D.draft ??= { day: today, type: D.arsenal[0], batter: 'R', aim: 16, pitches: [] };
+    if (!D.arsenal.includes(D.draft.type)) D.draft.type = D.arsenal[0];
     const P = D.draft, mine = P.pitches.filter((p) => p.type === P.type), c = L.command(mine), last = P.pitches[P.pitches.length - 1];
     const word = last ? ['hit', 'close'][L.miss(last.aim, last.land)] || 'miss' : '';
     const rows = ['above the zone', 'high', 'middle height', 'low', 'below the zone'], cols = ['way glove side', 'glove side', 'middle', 'arm side', 'way arm side'];
-    return `<div class="row"><div><span class="big" style="font-size:44px">${P.pitches.length}</span> <span class="mute">of ${D.penGoal} pitches</span></div>${btn('finishPen', P.pitches.length ? 'Finish' : 'Close', '', 'style="padding:0 18px"')}</div>
-    <div class="g4">${['Fastball', 'Sinker', 'Change', 'Slider'].map((t) => btn('ptype', t, P.type === t ? 'on' : '', `data-v="${t}" aria-pressed="${P.type === t}"`)).join('')}</div>
+    return `<div class="row"><div><span class="big" style="font-size:44px">${P.pitches.length}</span> <span class="mute">of ${D.penGoal}</span></div><span class="row" style="gap:8px">${btn('open', 'Change arsenal', 'acc', 'data-v="arsenal" style="padding:0 14px;font-size:15px"')}${btn('finishPen', P.pitches.length ? 'Finish' : 'Close', '', 'style="padding:0 16px;font-size:15px"')}</span></div>
+    <div class="g4 types">${D.arsenal.map((t) => btn('ptype', t, P.type === t ? 'on' : '', `data-v="${t}" aria-pressed="${P.type === t}"`)).join('')}</div>
     <div class="g2"><div><div class="big acc" style="font-size:34px">${c ? c.hit + '%' : '–'}</div><span class="mute small">${P.type} hit</span></div><div><div class="big" style="font-size:34px">${c ? c.close + '%' : '–'}</div><span class="mute small">${P.type} hit or close</span></div></div>
     <div class="row"><h2>${F.aiming ? 'Tap your new target' : 'Tap where it landed'}</h2>${btn('aim', F.aiming ? 'Cancel' : 'Move target', 'acc', 'style="padding:0 14px"')}</div>
     <div class="zone ${F.aiming ? 'aiming' : ''}">${[...Array(25)].map((_, i) => { const r = Math.floor(i / 5), x = i % 5, n = mine.filter((p) => p.aim === P.aim && p.land === i).length; return btn('box', n || '', (i === P.aim ? 'aim' : r > 0 && r < 4 && x > 0 && x < 4 ? 'in' : ''), `data-v="${i}" aria-label="${rows[r]}, ${cols[x]}${i === P.aim ? ', target' : ''}"`); }).join('')}</div>
     <div class="row mute small"><span>Glove side</span><span>Your view from the mound</span><span>Arm side</span></div>
     <div class="card row" style="padding:8px 8px 8px 14px"><b>${last ? 'Last: ' + last.type + ', ' + word : 'No pitches yet'}</b>${last ? `<span class="row" style="gap:2px">${btn('velo', '−', '', 'data-v="-1" aria-label="Lower velocity" style="width:46px;background:#333336"')}<span class="num" style="min-width:56px;font-size:22px">${last.velo || 'mph'}</span>${btn('velo', '+', '', 'data-v="1" aria-label="Raise velocity" style="width:46px;background:#333336"')}</span>` : ''}</div>
     <div class="g2">${btn('undo', 'Undo pitch')}${btn('batter', 'Batter: ' + (P.batter === 'R' ? 'Righty' : 'Lefty'))}</div>`;
+  },
+  arsenal() {
+    return `${top_('Arsenal', 'arsenalDone', 'Done')}<p class="mute">Tap the pitches you throw. Taking one out keeps its past numbers.</p>
+    ${Object.entries(L.PITCHES).map(([group, list]) => `<div class="stack"><h2>${group}</h2><div class="g3">${Object.keys(list).map((t) => btn('pitch', t, D.arsenal.includes(t) ? 'acton' : '', `data-v="${t}" aria-pressed="${D.arsenal.includes(t)}"`)).join('')}</div></div>`).join('')}
+    ${btn('arsenalDone', 'Done', 'main')}`;
   },
   start() {
     F.date ??= L.add(today, 1);
@@ -100,7 +106,7 @@ const views = {
     const left = best ? D.veloGoal - best : 0, n = L.onPlan(D, today);
     return `${top_('Trends', 'home', 'Done')}
     <div class="stack"><div class="row"><div><h2>Top velo</h2><span class="mute small">${best ? left > 0 ? left + ' mph from your goal of ' + D.veloGoal : 'You hit your goal of ' + D.veloGoal : 'Add velo in a bullpen or game to start this'}</span></div>${best ? `<span class="big acc" style="font-size:56px">${best}</span>` : ''}</div>${chart}</div>
-    <div class="stack"><div class="row"><h2>Command</h2><span class="mute small"><b class="acc">Hit</b> / hit or close, last 30 days</span></div>${all.length ? ['Fastball', 'Sinker', 'Change', 'Slider'].map((t) => { const c = L.command(all.filter((p) => p.type === t)); return c ? `<div><div class="row"><b>${t} <span class="mute small" style="font-weight:400">${c.n} ${c.n === 1 ? 'pitch' : 'pitches'}</span></b><b><span class="acc">${c.hit}%</span> / ${c.close}%</b></div><div class="bar" style="margin:5px 0"><i style="width:${c.close}%"></i><i style="width:${c.hit}%"></i></div><span class="mute small">${c.way}</span></div>` : ''; }).join('') : '<p class="mute">Chart a bullpen to see this.</p>'}</div>
+    <div class="stack"><div class="row"><h2>Command</h2><span class="mute small"><b class="acc">Hit</b> / hit or close, last 30 days</span></div>${all.length ? L.ALL_PITCHES.map((t) => { const c = L.command(all.filter((p) => p.type === t)); return c ? `<div><div class="row"><b>${t} <span class="mute small" style="font-weight:400">${c.n} ${c.n === 1 ? 'pitch' : 'pitches'}</span></b><b><span class="acc">${c.hit}%</span> / ${c.close}%</b></div><div class="bar" style="margin:5px 0"><i style="width:${c.close}%"></i><i style="width:${c.hit}%"></i></div><span class="mute small">${c.way}</span></div>` : ''; }).join('') : '<p class="mute">Chart a bullpen to see this.</p>'}</div>
     <div class="stack"><div><h2>Workload and arm feel</h2><span class="mute small">Throws each week, with your average arm feel on top</span></div>${W.some((w) => w.n) ? `<div class="weeks">${W.map((w) => `<div><b class="acc">${w.feel ?? ''}</b><i style="height:${Math.round(90 * w.n / max)}px"></i><b>${w.n}</b><br><span class="mute small">${mdy(w.from)}</span></div>`).join('')}</div>` : '<p class="mute">Log some throwing to see this.</p>'}</div>
     <div class="card row"><div><h2>On plan</h2><span class="mute small">Rest days count too</span></div><span class="big" style="font-size:40px">${n} ${n === 1 ? 'day' : 'days'}</span></div>`;
   },
@@ -149,9 +155,15 @@ const acts = {
   ptype: (v) => { D.draft.type = v; save(); draw(); }, aim: () => { F.aiming = !F.aiming; draw(); },
   box: (v) => { const P = D.draft; if (F.aiming) { P.aim = +v; F.aiming = false; } else P.pitches.push({ type: P.type, aim: P.aim, land: +v, batter: P.batter, velo: null }); save(); draw(); },
   velo: (v) => {
-    const all = D.draft.pitches, p = all[all.length - 1], prev = all.slice(0, -1).reverse().find((x) => x.type === p.type && x.velo);
-    p.velo = p.velo ? p.velo + +v : prev ? prev.velo : { Fastball: 85, Sinker: 83, Change: 75, Slider: 72 }[p.type]; save(); draw();
+    const p = D.draft.pitches[D.draft.pitches.length - 1];
+    p.velo = p.velo ? p.velo + +v : L.lastVelo(D, p.type); save(); draw();
   },
+  pitch: (v) => {
+    if (D.arsenal.includes(v)) { if (D.arsenal.length === 1) return toast('Keep at least one pitch'); D.arsenal = D.arsenal.filter((x) => x !== v); }
+    else D.arsenal = L.ALL_PITCHES.filter((x) => x === v || D.arsenal.includes(x));
+    save(); const y = scrollY; draw(); scrollTo(0, y);
+  },
+  arsenalDone: () => go('pen'),
   undo: () => { D.draft.pitches.pop(); save(); draw(); }, batter: () => { D.draft.batter = D.draft.batter === 'R' ? 'L' : 'R'; save(); draw(); },
   finishPen: () => { if (D.draft.pitches.length) return go('penDone'); D.draft = null; save(); go('today'); },
   savePen: () => { if (needFeel()) return; D.pens.push({ id: id(), day: D.draft.day, pitches: D.draft.pitches, feel: F.feel, sore: F.sore }); D.draft = null; if (save()) toast('Bullpen saved'); go('today'); },

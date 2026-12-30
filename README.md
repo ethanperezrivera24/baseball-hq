@@ -2,7 +2,9 @@
 
 A throwing tracker that runs in the browser. There's no server and no account. Everything you log stays on your phone.
 
-## Put it online (one time, on a computer)
+The live copy is on Cloudflare, which updates by itself after each push. `wrangler.jsonc` and `.assetsignore` are its settings. The steps below are for GitHub Pages, if you ever want to use that instead.
+
+## Put it on GitHub Pages
 1. On GitHub, make a new **public** repository called `baseball-hq`.
 2. Click **uploading an existing file**. Drag in everything that's inside this folder, not the folder itself. Commit.
 3. Go to **Settings > Pages**. Under Branch, pick **main** and **/ (root)**, then Save.
@@ -20,7 +22,7 @@ A web app like this can't send them. Set repeating ones in the iPhone's Reminder
 Settings > Save a backup, then Save to Files. Deleting the icon can delete the data, so save one first. Never upload a backup to this repository, because it's public.
 
 ## Updating
-Upload the new files over the old ones. The logs on the phone aren't touched.
+Copy the new files over the old ones, commit and push. The logs on the phone aren't touched.
 
 ## Files
 - `logic.js`: the plan, rest and warning rules

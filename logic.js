@@ -10,6 +10,15 @@ const Logic = (() => {
   };
   const PICKABLE = ['off', 'light', 'medium', 'longtoss', 'bullpen'];
   const ELBOW = 'Inner elbow';
+  /* Every pitch, with a rough starting speed. The speed is only used until you enter your own. */
+  const PITCHES = {
+    Fastballs: { '4-Seam': 85, '2-Seam': 83, 'Sinker': 83, 'Running Fastball': 83, 'Cutter': 80, 'Splinker': 81 },
+    'Breaking balls': { 'Slider': 72, 'Sweeper': 71, 'Slurve': 71, 'Curveball': 70, '12-6 Curve': 69, 'Sweeping Curve': 69, 'Knuckle-Curve': 71 },
+    'Off-speed': { 'Changeup': 75, 'Circle Change': 75, 'Vulcan Change': 75, 'Kick Change': 75, 'Splitter': 77, 'Forkball': 74, 'Palmball': 72, 'Screwball': 71 },
+    Specialty: { 'Knuckleball': 62, 'Eephus': 50 }
+  };
+  const SPEED = Object.assign({}, ...Object.values(PITCHES)), ALL_PITCHES = Object.keys(SPEED);
+  const RENAMED = { Fastball: '4-Seam', Change: 'Changeup' };
   const START_RULES = [
     [-3, 'bullpen', 'Short and easy, 3 days out'], [-2, 'light', 'Stay loose'], [-1, 'light', 'Stay fresh'],
     [1, 'off', 'Recover'], [2, 'light', 'Build back up'], [3, 'medium', 'Build back up']
@@ -18,7 +27,7 @@ const Logic = (() => {
   const fresh = () => ({
     v: 1, week: ['light', 'longtoss', 'off', 'light', 'medium', 'bullpen', 'off'], shutdown: true,
     changes: {}, starts: [], logs: [], checks: [], pens: [], games: [], past: {}, first: null,
-    penGoal: 25, maxPitches: 95, veloGoal: 88, draft: null, backedUp: null
+    arsenal: ['4-Seam', 'Sinker', 'Slider', 'Changeup'], penGoal: 25, maxPitches: 95, veloGoal: 88, draft: null, backedUp: null
   });
 
   const pad = (n) => String(n).padStart(2, '0');
@@ -140,6 +149,11 @@ const Logic = (() => {
       way: off.length >= 3 && top[0][1] > top[1][1] ? 'Misses mostly ' + top[0][0] : off.length >= 3 ? 'Misses are spread out' : ''
     };
   }
+  /* Your last speed for a pitch, or a rough guess the first time. */
+  function lastVelo(D, type) {
+    const all = [...D.pens.flatMap((p) => p.pitches), ...(D.draft ? D.draft.pitches : [])].filter((p) => p.type === type && p.velo);
+    return all.length ? all[all.length - 1].velo : SPEED[type];
+  }
   function velos(D) {
     const best = {};
     D.games.forEach((g) => { if (g.velo) best[g.day] = Math.max(best[g.day] || 0, g.velo); });
@@ -161,8 +175,15 @@ const Logic = (() => {
     let d; try { d = JSON.parse(text); } catch (e) { return null; }
     if (!d || d.v !== 1 || !Array.isArray(d.week) || d.week.length !== 7 || !d.week.every((t) => PICKABLE.includes(t))) return null;
     for (const k of ['starts', 'logs', 'checks', 'pens', 'games']) if (!Array.isArray(d[k])) return null;
-    return { ...fresh(), ...d };
+    const D = { ...fresh(), ...d };
+    // Version 1 called these Fastball and Change.
+    const fix = (p) => { if (RENAMED[p.type]) p.type = RENAMED[p.type]; };
+    D.pens.forEach((p) => p.pitches.forEach(fix));
+    if (D.draft) { fix(D.draft); D.draft.pitches.forEach(fix); }
+    D.arsenal = ALL_PITCHES.filter((p) => Array.isArray(D.arsenal) && D.arsenal.includes(p));
+    if (!D.arsenal.length) D.arsenal = fresh().arsenal;
+    return D;
   }
-  return { TYPES, PICKABLE, ELBOW, fresh, key, date, add, between, weekday, plan, remember, aroundStart, addStart, removeStart, restDays, afterGame, warnings, threw, needsCheck, onPlan, miss, command, velos, weeks, readBackup, short };
+  return { PITCHES, ALL_PITCHES, lastVelo, TYPES, PICKABLE, ELBOW, fresh, key, date, add, between, weekday, plan, remember, aroundStart, addStart, removeStart, restDays, afterGame, warnings, threw, needsCheck, onPlan, miss, command, velos, weeks, readBackup, short };
 })();
 if (typeof module !== 'undefined') module.exports = Logic;
