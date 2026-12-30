@@ -48,10 +48,12 @@ const views = {
     const type = L.liftPlan(D, today), W = L.WORKOUTS[type], done = L.liftDone(D, today), n = L.liftStreak(D, today), game = D.starts.includes(today), before = D.starts.includes(L.add(today, 1)), after = D.starts.includes(L.add(today, -1));
     const why = { lower: after ? 'you started yesterday, so your legs get the most time to recover before the next one.' : 'legs and hips are where a lot of your velocity comes from.', upper: 'a strong back and shoulders help slow your arm down after release.', full: "it keeps you strong without making you sore." }[type];
     const days = [1, 2, 3, 4, 5, 6].map((x) => L.add(today, x));
+    const show = F.body || (W ? type : days.map((k) => L.liftPlan(D, k)).find((t) => t !== 'off') || 'lower');
     return `<div class="row"><h2>${L.date(today).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</h2><span class="row" style="gap:6px">${flame(n, true)}<b>${n} in a row</b>${gear()}</span></div>
     ${weighCard()}
     <div class="hero"><div class="big">${W ? W.name : 'Rest'}</div><p style="font-size:19px;font-weight:650">${W ? W.level + ' day of the week' : game ? 'Game day' : before ? 'Day before your start' : 'No lifting today'}</p><p style="font-size:15px">Why: ${W ? why : game || before ? 'you want fresh legs on the mound.' : "you get stronger while you recover. Rest days don't break your streak."}</p>${D.work ? btn('open', 'Continue workout', '', 'data-v="workout"') : done ? '<b>Done for today</b>' : W ? btn('startLift', 'Start workout', '', `data-v="${type}"`) : ''}</div>
     ${W && !done && !D.work ? `<div class="card row"><span>Can't lift today? Move it and keep your streak.</span>${movePick(today)}</div>` : ''}
+    <div class="card stack"><h2>Muscles worked</h2><div class="g3">${Object.entries(L.WORKOUTS).map(([k, w]) => btn('body', w.name, k === show ? 'on' : 'todo2', `data-v="${k}" aria-pressed="${k === show}"`)).join('')}</div>${Body.draw(show)}<p class="mute small" style="text-align:center">${Body.SAY[show]}</p></div>
     <div class="g2">${btn('open', 'Trends', '', 'data-v="ltrends"')}${btn('open', 'History', '', 'data-v="lhistory"')}</div>
     <div><h2 style="padding-bottom:8px">Next 6 days</h2>${days.map((k) => { const t = L.liftPlan(D, k), s = D.starts.includes(k); return `<div class="day"><span>${wk(k)}</span><span class="${s ? 'acc' : t === 'off' ? 'mute' : ''}">${s ? 'Start' : t === 'off' ? 'Rest' : L.WORKOUTS[t].name}${t !== 'off' ? ` <span class="mute small" style="font-weight:400">${L.WORKOUTS[t].level}</span>` : ''}</span>${t === 'off' ? '' : movePick(k)}</div>`; }).join('')}</div>
     ${D.work ? '' : `<div class="stack"><h2>Do a different workout today</h2><div class="g3">${Object.entries(L.WORKOUTS).map(([k, w]) => btn('startLift', w.name, '', `data-v="${k}"`)).join('')}</div></div>`}`;
@@ -207,6 +209,7 @@ const needFeel = () => { if (F.feel) return false; toast('Rate your arm from 1 t
 const acts = {
   tab: (v) => { tab = v; go(homeView()); }, home: () => go(homeView()),
   weigh: () => { const n = parseFloat($('#lb').value.replace(',', '.')); if (!(n >= 70 && n <= 450)) return toast('Enter your weight in pounds'); D.weights[today] = Math.round(n * 10) / 10; F.reweigh = false; if (save()) toast('Weight saved'); draw(); },
+  body: (v) => { F.body = v; draw(); },
   reweigh: () => { F.reweigh = true; draw(); },
   startLift: (v) => { D.work ??= { day: today, type: v, i: 0, sets: {} }; save(); go('workout'); },
   goLift: (v) => { D.work.i += +v; save(); go('workout'); },

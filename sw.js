@@ -1,5 +1,5 @@
 /* Lets the app open with no signal. Uses the newest version when online. */
-const NAME = 'baseball-hq-files', FILES = ['./', 'index.html', 'style.css', 'logic.js', 'app.js', 'manifest.json', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
+const NAME = 'baseball-hq-files', FILES = ['./', 'index.html', 'style.css', 'logic.js', 'body.js', 'app.js', 'manifest.json', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(NAME).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(self.clients.claim()); });
 self.addEventListener('fetch', (e) => {

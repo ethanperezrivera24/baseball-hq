@@ -48,3 +48,5 @@ nav button { background: none; font-size: 12px; color: #a0a0a6; display: flex; f
 .lift input { width: 100%; height: 54px; border-radius: 12px; background: var(--card); text-align: center; font-size: 22px; font-weight: 700; }
 .lift button { height: 54px; padding: 0; display: flex; align-items: center; justify-content: center; } .lift .todo { background: var(--up); }
 .dots { display: flex; gap: 6px; } .dots i { flex: 1; height: 5px; border-radius: 3px; background: var(--up); } .dots .done { background: var(--mute); } .dots .now { background: var(--accent); }
+.body { width: 100%; max-width: 340px; display: block; margin: 0 auto; } .body .base { fill: #3d3d42; } .body .cold { fill: #cfcfd4; } .body .hot { fill: #ff1414; } .body text { fill: var(--mute); font-size: 15px; text-anchor: middle; }
+button.todo2 { background: var(--up); }

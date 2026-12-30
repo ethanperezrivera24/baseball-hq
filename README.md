@@ -26,6 +26,7 @@ Copy the new files over the old ones, commit and push. The logs on the phone are
 
 ## Files
 - `logic.js`: the throwing plan, rest rules, workouts and streak
+- `body.js`: the muscle picture
 - `app.js`: the screens
 - `style.css`: the look. The colors are `--accent` on the first two lines
 - `sw.js`: lets it open with no signal
