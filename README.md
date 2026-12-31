@@ -28,5 +28,5 @@ Copy the new files over the old ones, commit and push. The logs on the phone are
 - `logic.js`: the throwing plan, rest rules, workouts and streak
 - `body.js`: the muscle picture. Its shapes are from react-native-body-highlighter (MIT license, included in the file)
 - `app.js`: the screens
-- `style.css`: the look. Colors, text sizes and corner sizes are all set at the top
+- `style.css`: the look. The colors are `--accent` on the first two lines
 - `sw.js`: lets it open with no signal
