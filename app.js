@@ -21,7 +21,7 @@ function save() {
 }
 let timer;
 function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add('show'); clearTimeout(timer); timer = setTimeout(() => el.classList.remove('show'), 2600); }
-const homeView = () => ({ home: 'home', lift: 'lift' }[tab] || 'today');
+const homeView = () => ({ home: 'home', lift: 'lift', recruit: 'recruit' }[tab] || 'today');
 function go(v, f = {}) { view = v; F = f; if (v === 'session') stayAwake(); else { stopTimer(); letSleep(); } draw(); scrollTo(0, 0); }
 const btn = (act, text, cls = '', data = '') => `<button class="${cls}" data-act="${act}" ${data}>${text}</button>`;
 const svg = (d) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
@@ -88,7 +88,6 @@ function byWeek(list) {
   const now = L.add(today, -((L.weekday(today) + 6) % 7));
   return Object.keys(weeks).sort().reverse().map((w) => `<section class="stack"><h2>${w === now ? 'This week' : 'Week of ' + mdy(w)}</h2><div class="items">${weeks[w].map((x) => btn('edit', `<span><b>${x.t}, ${wk(x.e.day)} ${mdy(x.e.day)}</b><br><span class="mute small">${x.s}</span></span>${PIC.more}`, 'item', `data-l="${x.l}" data-v="${esc(x.e.id)}"`)).join('')}</div></section>`).join('');
 }
-const soon = (title, text) => `<div class="soon mid"><span class="acc">${svg(ICON[tab])}</span><h1>${title}</h1><p class="mute">Not built yet. ${text}</p></div>`;
 
 /* ---------- Drill guides, shared by throwing and lifting ---------- */
 const moveOf = (n) => Moves.ALL[n] || D.mine[n] || { name: n, m: [], alt: [] };
@@ -411,10 +410,10 @@ const views = {
 const ICON = { home: '<path d="M3 11l9-8 9 8v10H3z"/>', throw: '<circle cx="12" cy="12" r="9"/><path d="M6 5.500c3 4 3 9 0 13M18 5.500c-3 4-3 9 0 13"/>', lift: '<path d="M2 12h20M6 6v12M18 6v12"/>', recruit: '<path d="M3 6h18v13H3zM3 7l9 7 9-7"/>' };
 const TABS = [['home', 'Home'], ['throw', 'Throwing'], ['lift', 'Lifting'], ['recruit', 'Recruiting']];
 function draw() {
-  const live = tab !== 'recruit', root = !live || view === homeView(), was = document.activeElement, spot = was && was.dataset && was.dataset.act && was.closest('main') ? [was.dataset.act, was.dataset.v] : null;
+  const root = view === homeView(), was = document.activeElement, spot = was && was.dataset && was.dataset.act && was.closest('main') ? [was.dataset.act, was.dataset.v] : null;
   document.body.dataset.tab = tab;
   $('main').className = root ? '' : 'full';
-  $('main').innerHTML = live ? views[view]() : soon('Recruiting', "It'll keep your coaches, emails and deadlines in one place.");
+  $('main').innerHTML = views[view]();
   $('nav').style.display = root ? '' : 'none';
   $('nav').innerHTML = TABS.map(([k, t]) => `<button data-act="tab" data-v="${k}" class="${k === tab ? 'sel' : ''}" ${k === tab ? 'aria-current="page"' : ''}>${svg(ICON[k])}${t}</button>`).join('');
   delete F.pop; delete F.grew;
@@ -723,11 +722,11 @@ document.addEventListener('change', async (e) => {
   else if (t.id === 'file' && t.files[0]) {
     const next = L.readBackup(await t.files[0].text()); t.value = '';
     if (!next) return toast("That file isn't a backup from this app");
-    if (await ask({ title: 'Replace everything with this backup?', text: 'The logs and plan on this phone now will be gone.', kill: 'Replace everything' }) === 'kill') { D = next; L.remember(D, today); L.loadRamp(D, today); if (save()) toast('Backup restored'); go(homeView()); }
+    if (await ask({ title: 'Replace everything with this backup?', text: 'The logs and plan on this phone now will be gone.', kill: 'Replace everything' }) === 'kill') { D = next; L.remember(D, today); L.loadRamp(D, today); Rec.ready(D); if (save()) toast('Backup restored'); go(homeView()); }
   }
 });
 function wake() {
-  const now = L.key(new Date()), changed = now !== today; today = now; L.remember(D, today); L.loadRamp(D, today); save();
+  const now = L.key(new Date()), changed = now !== today; today = now; L.remember(D, today); L.loadRamp(D, today); Rec.ready(D); save();
   if (changed && view === homeView()) draw();
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { wake(); awake = null; stayAwake(); } });

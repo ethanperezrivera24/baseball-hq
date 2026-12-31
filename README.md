@@ -29,6 +29,8 @@ Copy the new files over the old ones, commit and push. The logs on the phone are
 - `drills.js`: the guided throwing session, every drill and its cues
 - `moves.js`: every exercise, its muscles, cues and backups
 - `body.js`: the muscle picture. Its shapes are from react-native-body-highlighter (MIT license, included in the file)
-- `app.js`: the screens
+- `recruit.js`: recruiting to-dos, emails and the profile PDF
+- `recruit-screens.js`: the Recruiting tab. The school list is loaded on the phone from a private file and is never part of this code
+- `app.js`: the other screens
 - `style.css`: the look. The background and each tab's color are set at the top
 - `sw.js`: lets it open with no signal

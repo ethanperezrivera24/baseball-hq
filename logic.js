@@ -61,7 +61,7 @@ const Logic = (() => {
 
   // Sunday first
   const fresh = () => ({
-    v: 1, ramp: null, rampNew: false, sess: null, cues: {}, gameTime: {}, mine: {}, plans: {}, once: null, routines: [], liftPicks: {}, week: ['light', 'longtoss', 'off', 'light', 'medium', 'bullpen', 'off'], shutdown: true,
+    v: 1, ramp: null, rampNew: false, sess: null, cues: {}, gameTime: {}, mine: {}, plans: {}, once: null, routines: [], liftPicks: {}, rec: null, week: ['light', 'longtoss', 'off', 'light', 'medium', 'bullpen', 'off'], shutdown: true,
     changes: {}, starts: [], logs: [], checks: [], pens: [], games: [], past: {}, first: null,
     arsenal: ['4-Seam', 'Sinker', 'Slider', 'Changeup'], penGoal: 25, maxPitches: 95, veloGoal: 88, draft: null, backedUp: null,
     liftWeek: ['off', 'lower', 'off', 'upper', 'off', 'full', 'off'], liftMoves: {}, liftPast: {}, liftFirst: null, lifts: [], work: null, weights: {},
