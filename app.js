@@ -1,5 +1,5 @@
 const L = Logic, SAVE = 'baseball-hq-v1';
-let D = load(), today = L.key(new Date()), tab = 'throw', view = 'today', F = {};
+let D = load(), today = L.key(new Date()), tab = 'home', view = 'home', F = {};
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const id = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -21,7 +21,7 @@ function save() {
 }
 let timer;
 function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add('show'); clearTimeout(timer); timer = setTimeout(() => el.classList.remove('show'), 2600); }
-const homeView = () => tab === 'lift' ? 'lift' : 'today';
+const homeView = () => ({ home: 'home', lift: 'lift' }[tab] || 'today');
 function go(v, f = {}) { view = v; F = f; if (v === 'session') stayAwake(); else { stopTimer(); letSleep(); } draw(); scrollTo(0, 0); }
 const btn = (act, text, cls = '', data = '') => `<button class="${cls}" data-act="${act}" ${data}>${text}</button>`;
 const svg = (d) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
@@ -140,7 +140,37 @@ const stayAwake = async () => { try { if (view === 'session' && navigator.wakeLo
 const letSleep = () => { if (awake) awake.release().catch(() => {}); awake = null; };
 
 const doseNote = (k, t) => { const q = L.dose(D, k, t); return L.inRamp(D, k) && q.throws ? ` <span class="mute small reg">${q.pitches ? (q.pitchText || String(q.pitches)).replace(' to ', '-') + ' pitches' : q.throws + ' throws'}</span>` : ''; };
+/* One line about a day's throwing. */
+const throwLine = (k, t) => {
+  const q = L.dose(D, k, t);
+  if (t === 'start') return D.gameTime[k] ? `Warm up at ${clockText(minus(D.gameTime[k], 55))}` : q.cap ? `${q.cap} pitches at most` : 'Game day';
+  if (t === 'off') return D.games.some((g) => g.day === L.add(k, -1)) ? 'Recover from yesterday' : 'Rest your arm';
+  return q.pitches ? `${(q.pitchText || String(q.pitches)).replace(' to ', '-')} pitches${q.effort ? ', effort ' + q.effort : ''}` : q.throws ? `${q.throws} throws, effort ${q.effort}` : L.TYPES[t].detail;
+};
 const views = {
+  /* Today, this week's schedule, the numbers and the last few games. */
+  home() {
+    const next = D.starts.find((s) => s >= today), gap = next && L.between(today, next), type = L.plan(D, today), lt = L.liftPlan(D, today), W = L.workout(D, lt), threw = L.threw(D, today), lifted = L.liftDone(D, today), later = [1, 2, 3, 4, 5, 6].map((n) => L.add(today, n)).find((k) => L.liftPlan(D, k) !== 'off');
+    const on = D.sess && D.sess.day === today, row = (c, k, t, s, b) => `<div class="go ${c}"><i></i><span><b class="small">${k}</b><br><b class="what">${t}</b><br><span class="mute small">${s}</span></span>${b}</div>`, done = `<b class="did">${PIC.check}Done</b>`;
+    const monday = L.add(today, -((L.weekday(today) + 6) % 7)), week = [0, 1, 2, 3, 4, 5, 6].map((n) => L.add(monday, n));
+    const cell = (c, name, did, rest) => `<span class="${c} ${did ? 'yes' : rest ? 'mute' : ''}">${did ? PIC.check : ''}<span>${name}</span></span>`;
+    const rows = week.map((k) => {
+      const past = k < today, t = past && !D.past[k] ? null : L.plan(D, k, today), l = past && !D.liftPast[k] ? null : L.liftPlan(D, k, today), a = L.threw(D, k), e = D.lifts.find((x) => x.day === k), lw = e ? { name: e.name || L.workout(D, e.type)?.name || 'Workout' } : l && L.workout(D, l);
+      const tn = t && !(a && t === 'off') ? L.TYPES[t].name : a ? 'Threw' : '–';
+      return `<div class="wd ${k === today ? 'now' : past ? 'past' : ''}" ${k === today ? 'aria-current="date"' : ''}><b>${wk(k)} <span>${L.date(k).getDate()}</span></b>${cell('t', tn, a, !t || t === 'off')}${cell('l', lw ? esc(lw.name) : l ? 'Rest' : '–', !!e, !lw)}</div>`;
+    }).join('');
+    const n = L.liftStreak(D, today), v = L.velos(D), best = v.length ? Math.max(...v.map((x) => x.velo)) : null, w = L.weekWeights(D), now = w[w.length - 1], old = w[Math.max(0, w.length - 5)], up = now ? Math.round((now.avg - old.avg) * 10) / 10 : 0;
+    const feels = [...D.logs, ...D.checks, ...D.pens, ...D.games].filter((e) => e.feel && e.day > L.add(today, -7) && e.day <= today).map((e) => e.feel), feel = feels.length ? Math.round(10 * feels.reduce((a, b) => a + b, 0) / feels.length) / 10 : null;
+    const stat = (to, t, x, s, pre = '') => btn('homeTo', `<b class="small mute">${t}</b><span class="num2">${pre}<span class="big">${x}</span></span><span class="mute small reg">${s}</span>`, 'stat', `data-v="${to}"`);
+    const games = [...D.games].sort((a, b) => a.day < b.day ? 1 : -1).slice(0, 3);
+    return `<div class="row"><h2>${L.date(today).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</h2>${next ? `<b class="acc">${gap === 0 ? 'Start today' : gap === 1 ? 'Start tomorrow' : 'Start in ' + gap + ' days'}</b>` : ''}</div>
+    <div class="card stack" style="gap:16px"><h2 class="acc">Today</h2>${row('t', 'Throwing', L.TYPES[type].name, throwLine(today, type), threw && !on ? done : type === 'off' ? '' : btn('homeThrow', on ? 'Continue' : 'Start'))}
+    ${row('l', 'Lifting', D.work ? esc(L.workout(D, D.work.type).name) : W ? esc(W.name) : 'Rest', D.work ? 'Workout in progress' : W ? plural(L.listFor(D, lt, today).length, 'exercise') : later ? `${esc(L.workout(D, L.liftPlan(D, later)).name)} ${later === L.add(today, 1) ? 'tomorrow' : 'on ' + wk(later)}` : 'Nothing planned this week', D.work ? btn('homeLift', 'Continue') : lifted ? done : W ? btn('homeLift', 'Start') : '')}</div>
+    <div class="card"><h2 class="acc" style="margin-bottom:8px">This week</h2><div class="wd head"><span></span><b class="t">Throwing</b><b class="l">Lifting</b></div>${rows}</div>
+    <div class="g2">${stat('lift:ltrends', 'Workouts in a row', n, n ? 'Keep it alive' : 'Finish one to light it', flame(n, true))}${stat('throw:trends', 'Top velo', best ?? '–', best ? (best >= D.veloGoal ? `You hit ${D.veloGoal}` : `${D.veloGoal - best} mph to go`) : `Goal: ${D.veloGoal} mph`)}
+    ${stat('lift:ltrends', 'Body weight', now ? now.avg : '–', !now ? 'Weigh in mornings' : now === old ? "This week's average" : up ? `${up > 0 ? 'Up' : 'Down'} ${Math.abs(up)} since ${mdy(old.from)}` : `Same as ${mdy(old.from)}`)}${stat('throw:history', 'Arm feel', feel ?? '–', feel ? '7-day average' : 'Rate it as you log')}</div>
+    <div class="stack"><h2>Recent outings</h2>${games.length ? `<div class="card" style="padding:6px 16px">${games.map((g) => `<div class="out"><b>${wk(g.day)}, ${mdy(g.day)}</b><b>${g.ip || 0} IP, ${g.runs || 0} R</b><span class="mute small">${g.pitches || 0} pitches${g.strikes && g.pitches ? `, ${Math.round(100 * g.strikes / g.pitches)}% strikes` : ''}</span><span class="mute small">${g.k || 0} K, ${g.walks || 0} BB</span></div>`).join('')}</div>` : `<div class="card mute">Your games show up here once you log one.${next ? ` Your next start is ${wk(next)}, ${mdy(next)}.` : ''}</div>`}</div>`;
+  },
   session() {
     const S = D.sess; if (!S) return views.today();
     const list = stepsFor(S.day, S.type), x = list[S.i = Math.min(S.i, list.length - 1)], st = Drills.stages(list), at = st.findIndex((s) => S.i >= s.from && S.i < s.from + s.n), s = st[at], nx = list[S.i + 1], goal = goalFor(list);
@@ -381,10 +411,10 @@ const views = {
 const ICON = { home: '<path d="M3 11l9-8 9 8v10H3z"/>', throw: '<circle cx="12" cy="12" r="9"/><path d="M6 5.500c3 4 3 9 0 13M18 5.500c-3 4-3 9 0 13"/>', lift: '<path d="M2 12h20M6 6v12M18 6v12"/>', recruit: '<path d="M3 6h18v13H3zM3 7l9 7 9-7"/>' };
 const TABS = [['home', 'Home'], ['throw', 'Throwing'], ['lift', 'Lifting'], ['recruit', 'Recruiting']];
 function draw() {
-  const live = tab === 'throw' || tab === 'lift', root = !live || view === homeView(), was = document.activeElement, spot = was && was.dataset && was.dataset.act && was.closest('main') ? [was.dataset.act, was.dataset.v] : null;
+  const live = tab !== 'recruit', root = !live || view === homeView(), was = document.activeElement, spot = was && was.dataset && was.dataset.act && was.closest('main') ? [was.dataset.act, was.dataset.v] : null;
   document.body.dataset.tab = tab;
   $('main').className = root ? '' : 'full';
-  $('main').innerHTML = live ? views[view]() : tab === 'home' ? soon('Home', "It'll show your streak, your growth and your recent starts.") : soon('Recruiting', "It'll keep your coaches, emails and deadlines in one place.");
+  $('main').innerHTML = live ? views[view]() : soon('Recruiting', "It'll keep your coaches, emails and deadlines in one place.");
   $('nav').style.display = root ? '' : 'none';
   $('nav').innerHTML = TABS.map(([k, t]) => `<button data-act="tab" data-v="${k}" class="${k === tab ? 'sel' : ''}" ${k === tab ? 'aria-current="page"' : ''}>${svg(ICON[k])}${t}</button>`).join('');
   delete F.pop; delete F.grew;
@@ -404,7 +434,10 @@ const copy = (x) => JSON.parse(JSON.stringify(x));
 /* Where a finished edit goes back to. */
 const backTo = () => { const y = histY, f = F.filter; E = null; go(tab === 'lift' ? 'lhistory' : 'history', { filter: f }); scrollTo(0, y); };
 const acts = {
-  tab: (v) => { tab = v; go(homeView()); }, home: () => go(homeView()),
+  tab: (v) => { tab = v; go(homeView()); },
+  homeTo: (v) => { const [t, to] = v.split(':'); tab = t; go(to); },
+  homeThrow: () => { tab = 'throw'; acts.startSess(); },
+  homeLift: () => { tab = 'lift'; D.work ? go('workout') : acts.startLift(L.liftPlan(D, today)); }, home: () => go(homeView()),
   weigh: () => { F.lb = $('#lb').value; const n = parseFloat(F.lb.replace(',', '.')); if (!(n >= 70 && n <= 450)) return fail('lb', 'Enter your weight in pounds, like 175.'); D.weights[today] = Math.round(n * 10) / 10; F = {}; if (save()) toast('Weight saved'); draw(); },
   body: (v) => { F.body = v; draw(); },
   reweigh: () => { F.reweigh = true; draw(); },

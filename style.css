@@ -79,3 +79,10 @@ input[type=time] { -webkit-appearance: none; appearance: none; color-scheme: dar
 .solo a.btn { display: none; } .solo button { width: 100%; } label.note textarea { min-height: 92px; }
 .two { display: flex; flex-direction: column; gap: 10px; } .two .row + .row { border-top: 1px solid #333336; padding-top: 10px; } .hero .big.long { font-size: 42px; } .big.wrap { overflow-wrap: anywhere; }
 [data-pickday], [data-move] { max-width: 92px; }
+/* Home */
+.go { display: grid; grid-template-columns: 4px minmax(0, 1fr) auto; gap: 14px; align-items: center; } .go i { height: 100%; min-height: 46px; border-radius: 2px; } .go .what { font-size: 20px; overflow-wrap: anywhere; } .card .go button { padding: 0 16px; color: #000; }
+.go.t i, .card .go.t button { background: #1fe0cc; } .go.l i, .card .go.l button { background: #ff4b4b; } .go.t b.small, .wd b.t, .go.t .did, .wd .t.yes svg { color: #1fe0cc; } .go.l b.small, .wd b.l, .go.l .did, .wd .l.yes svg { color: #ff4b4b; }
+.did { display: inline-flex; align-items: center; gap: 4px; }
+.wd { display: grid; grid-template-columns: 62px minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: center; min-height: 38px; margin: 0 -8px; padding: 0 8px; border-radius: 10px; font-size: 16px; } .wd.head { min-height: 26px; font-size: 14px; } .wd > b > span { color: var(--mute); font-weight: 400; } .wd > span { display: flex; align-items: center; gap: 5px; min-width: 0; } .wd > span > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .wd svg.i { width: 17px; height: 17px; stroke-width: 3; } .wd.now { background: var(--up); box-shadow: inset 3px 0 0 var(--accent); } .wd.past { color: var(--mute); }
+button.stat { display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; text-align: left; border-radius: 18px; padding: 14px 16px; line-height: 1.3; } .stat .big { font-size: 42px; } .num2 { display: flex; align-items: center; gap: 8px; min-height: 50px; }
+.out { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 11px 0; border-top: 1px solid #333336; } .out:first-child { border: 0; } .out > :nth-child(even) { text-align: right; }
