@@ -2,25 +2,43 @@
 const Drills = (() => {
   // [name, what to do, feel you want, watch out for]
   const HOLDS = {
-    S1: ['Cross-body shoulder', 'Pull one arm across your chest with the other hand. Keep that shoulder blade back.', 'A stretch in the back of the shoulder.', 'A pinch in the front means ease off.', [2, 45], [1, 30], [1, 20]],
-    S2: ['Lat stretch', 'Hold a fence or post, sit your hips back and let your arm go long.', 'A long pull down your side, from armpit to ribs.', "Don't arch your lower back.", [2, 45], [1, 30], [1, 20]],
-    S3: ['Hip flexor', 'Kneel on one knee, squeeze that glute and shift forward a little.', 'The front of your back hip opening up.', 'Leaning back instead of squeezing the glute.', [2, 60], [1, 30], [1, 20]],
-    S4: ['90/90 hip', 'Sit with both knees bent at 90 degrees, chest tall, and lean over your front shin.', 'Deep in the front hip.', 'Any knee pain means stop.', [2, 60], [1, 30], null],
-    S5: ['Pec stretch', 'Put your forearm on a wall or post and turn your chest away.', 'Across the chest, not the front of the shoulder.', 'Going too far. Keep it gentle.', [2, 45], null, null],
-    S6: ['Forearm stretch', 'Arm straight. Pull your fingers back for half the time, then down for the other half.', 'A light stretch along the forearm.', 'Any inner elbow pain means stop.', [1, 30], [1, 20], [1, 20]]
+    S1: ['Cross-body shoulder', 'Pull one arm across your chest with the other hand. Keep that shoulder blade back.', 'A stretch in the back of the shoulder.', 'A pinch in the front means ease off.'],
+    S2: ['Lat stretch', 'Hold a fence or post, sit your hips back and let your arm go long.', 'A long pull down your side, from armpit to ribs.', "Don't arch your lower back."],
+    S3: ['Hip flexor', 'Kneel on one knee, squeeze that glute and shift forward a little.', 'The front of your back hip opening up.', 'Leaning back instead of squeezing the glute.'],
+    S4: ['90/90 hip', 'Sit with both knees bent at 90 degrees, chest tall, and lean over your front shin.', 'Deep in the front hip.', 'Any knee pain means stop.'],
+    S5: ['Pec stretch', 'Put your forearm on a wall or post and turn your chest away.', 'Across the chest, not the front of the shoulder.', 'Going too far. Keep it gentle.'],
+    S6: ['Forearm stretch', 'Arm straight. Pull your fingers back for half the time, then down for the other half.', 'A light stretch along the forearm.', 'Any inner elbow pain means stop.'],
+    S7: ['Calf stretch', 'Hands on a wall, one leg back with the knee straight. Lean in.', 'The back calf stretching, with that heel pressed down.', 'Your back foot turning out.']
+  };
+  /* Foam rolling before the jog, from the ground up. The last number is seconds on each spot. */
+  const ROLL = {
+    R1: ['Calves', 'Sit with the roller under one calf and lift your hips. Roll from ankle to just below the knee.', 'Medium pressure you can breathe through.', 'Rolling on the back of your knee.', 30],
+    R2: ['Quads', 'Lie face down with the roller under one thigh. Roll from hip to just above the knee.', 'The front of your thigh loosening up.', 'Your lower back sagging.', 30],
+    R3: ['Glutes', 'Sit on the roller, cross one ankle over the other knee and lean to that side.', 'Pressure deep in that glute.', 'Tingling down your leg means move off that spot.', 30],
+    R4: ['Upper back', 'Put the roller under your shoulder blades with your hands behind your head. Roll the upper back only.', 'Your upper back opening over the roller.', 'Rolling onto your lower back.', 45],
+    R5: ['Lats', 'Lie on your side with your bottom arm overhead. Roll slowly just below your armpit.', 'Pressure on the side of your back.', 'Pressing into the front of your shoulder or your armpit.', 30]
   };
   const MOVING = {
-    D1: ['Jog or skip', 'Easy pace. Let your arms swing.', 'Warm, with a light sweat starting.', 'Rushing it.', 120, 120, 180],
-    D2: ['Upper back rotations', 'Lie on your side with your knees stacked. Open your top arm and follow it with your eyes.', 'The turn coming from your upper back.', 'Your knees coming apart.', '10 each side', '6 each side', '6 each side'],
-    D3: ['Ankle rocks', 'Foot flat. Drive your knee past your toes.', 'Your ankle bending and your heel staying heavy.', 'Your heel lifting.', '10 each side', '6 each side', '6 each side'],
-    D4: ['Lunge with rotation', 'Lunge, then turn your chest over your front leg.', 'Hips stay still while your chest turns.', 'Your front knee caving in.', '6 each side', '6 each side', '6 each side'],
-    D5: ['Side lunge with reach', 'Step wide, sit into one hip and reach overhead.', 'Inner thigh stretching, weight loaded into the hip.', 'Your heel lifting.', '6 each side', '6 each side', '6 each side'],
-    D6: ['One-leg hinge with reach', 'Balance on one leg, push your hips back and reach forward.', 'Hamstring loading, standing foot gripping the ground.', 'Your hips twisting open.', '6 each side', '6 each side', null],
-    D7: ['Side shuffle, arm swings', 'Shuffle sideways and swing your arms open and closed.', 'Loose shoulders and light feet.', 'Forcing the arm swing.', null, '2 x 10 yards', '2 x 10 yards'],
-    D8: ['A-skips', 'Skip with your knee up and your foot landing under you.', 'Quick and springy off the ground.', 'Leaning back.', null, '2 x 10 yards', '2 x 10 yards'],
-    D9: ['Lateral bounds', 'Push off one leg, land on the other and hold it.', 'Pushing the ground away, like leaving the rubber.', 'Wobbly or loud landings.', null, '5 each side', '3 each side'],
-    D10: ['Build-up sprints', 'Start easy and finish near 85%.', 'Fast but relaxed.', 'Going all out.', null, '2 x 20 yards', '3 x 20 yards']
+    D1: ['Jog or skip', 'Easy pace. Let your arms swing.', 'Warm, with a light sweat starting.', 'Rushing it.'],
+    D2: ['Upper back rotations', 'Lie on your side with your knees stacked. Open your top arm and follow it with your eyes.', 'The turn coming from your upper back.', 'Your knees coming apart.'],
+    D3: ['Ankle rocks', 'Foot flat. Drive your knee past your toes.', 'Your ankle bending and your heel staying heavy.', 'Your heel lifting.'],
+    D4: ['Lunge with rotation', 'Lunge, then turn your chest over your front leg.', 'Hips stay still while your chest turns.', 'Your front knee caving in.'],
+    D5: ['Side lunge with reach', 'Step wide, sit into one hip and reach overhead.', 'Inner thigh stretching, weight loaded into the hip.', 'Your heel lifting.'],
+    D6: ['One-leg hinge with reach', 'Balance on one leg, push your hips back and reach forward.', 'Hamstring loading, standing foot gripping the ground.', 'Your hips twisting open.'],
+    D7: ['Side shuffle, arm swings', 'Shuffle sideways and swing your arms open and closed.', 'Loose shoulders and light feet.', 'Forcing the arm swing.'],
+    D8: ['A-skips', 'Skip with your knee up and your foot landing under you.', 'Quick and springy off the ground.', 'Leaning back.'],
+    D9: ['Lateral bounds', 'Push off one leg, land on the other and hold it.', 'Pushing the ground away, like leaving the rubber.', 'Wobbly or loud landings.'],
+    D10: ['Build-up sprints', 'Start easy and speed up the whole way. Stop at the effort shown, never all out.', 'Fast but relaxed.', 'Going all out.']
   };
+  /* Stretching, from the ankles up, after a jog. Columns: light, medium, high (long toss, bullpen, sim), game.
+     A number is seconds to hold each side, and stays under 60 before throwing. Text is reps. null means skip it that day. */
+  const each = (n) => n + ' each side', far2 = '2 x 10 yards';
+  const WARM = [
+    ['D1', 120, 120, 180, 180], ['D3', each(10), each(8), each(8), each(8)], ['S7', 30, 30, 20, null],
+    ['S3', 45, 30, 20, 20], ['S4', 45, 30, 20, null], ['D5', each(6), each(6), each(6), each(6)], ['D6', each(6), each(6), each(6), null], ['D4', each(6), each(6), each(6), each(6)],
+    ['D2', each(8), each(6), each(6), each(6)], ['S5', 30, null, null, null], ['S2', 45, 30, 20, 20], ['S1', 30, 20, 20, 20], ['S6', 20, 20, 20, null],
+    ['D7', null, far2, far2, far2], ['D8', null, far2, far2, far2], ['D9', null, each(3), each(5), each(3)], ['D10', null, '2 x 20 yards at 75%', '3 x 20 yards at 85%', '3 x 20 yards at 85%']
+  ];
   const BANDS = {
     B1: ['Overhead extension', 'Lunge facing away with your elbows still. Press your palms forward.', 'The back of your arms working.', 'The clip lining up with your face or head.'],
     B2: ['Side extension', 'Lean and reach sideways, and keep breathing.', 'One long line from your hip to your fingertips.', 'Holding your breath.', 30],
@@ -57,23 +75,29 @@ const Drills = (() => {
     W2: ['Walk in', "You're ready. Tap Close and come back here after you pitch.", 'Loose and confident.', 'Extra throws because you feel nervous.']
   };
   const FINISH = {
-    F1: ['Shoulder and lat holds', 'Cross-body shoulder stretch first, then the lat stretch. Half the time on each.', 'Getting back the motion that throwing took.', 'Pushing into pain.'],
+    F5: ['Sleeper stretch', 'Lie on your throwing side, elbow in front of you and bent at 90 degrees. Use your other hand to gently press your forearm toward the floor.', 'A stretch in the back of your shoulder.', 'A pinch in the front of your shoulder means stop. Never force it.'],
     F2: ['Band rotation, Y and T raises', 'Band external rotation, then Y raises, then T raises. Light and slow.', 'The back of your shoulder. Thumbs up on Y and T.', 'Shrugging toward your ears.'],
     F3: ['Band pull-aparts', 'Straight arms. Pull the band to your chest.', 'Work between your shoulder blades.', 'Your ribs flaring.'],
     F4: ['Sprints', '6 short ones of 10 to 15 yards, then 3 of 50 to 60. Walk back between each.', 'A powerful push, then tall and relaxed at top speed.', 'Short rest that turns it into cardio.']
   };
-  const ALL = { ...HOLDS, ...MOVING, ...BANDS, ...PLYOS, ...THROWS, ...FINISH };
+  const ALL = { ...ROLL, ...HOLDS, ...MOVING, ...BANDS, ...PLYOS, ...THROWS, ...FINISH };
   const guide = (id) => ({ do: ALL[id][1], feel: ALL[id][2], watch: ALL[id][3] });
   const kindOf = (type) => type === 'light' ? 'light' : type === 'start' || type === 'tryout' ? 'game' : 'hard';
   /* Minutes before first pitch that each part of a game day starts. */
-  const CLOCK = { Stretching: 55, Bands: 43, 'Plyo balls': 39, 'Stretch out': 36, Water: 24, Pregame: 20, 'Walk in': 6 };
+  const CLOCK = { 'Roll out': 60, Stretching: 55, Bands: 43, 'Plyo balls': 39, 'Stretch out': 36, Water: 24, Pregame: 20, 'Walk in': 6 };
 
   /* The steps for one day. dose is what the plan says for that day, ramp means the smaller counts are on. */
   function steps(type, dose = {}, ramp = false, sprint = false) {
-    const kind = kindOf(type), col = { light: 0, hard: 1, game: 2 }[kind], out = [], game = type === 'start';
+    const kind = kindOf(type), out = [], game = type === 'start';
     const put = (stage, id, o) => out.push({ stage, id, name: ALL[id][0], ...o });
-    for (const id in HOLDS) { const h = HOLDS[id][4 + col]; if (h) put('Stretching', id, { hold: h[1], sets: h[0], sides: 2, label: 'Hold', sub: `${h[1]} seconds each side${h[0] > 1 ? ', twice' : ''}` }); }
-    for (const id in MOVING) { const v = MOVING[id][4 + col]; if (v) put('Stretching', id, typeof v === 'number' ? { hold: v, sets: 1, sides: 1, label: 'Moving', sub: `${v / 60} minutes` } : { label: 'Moving', sub: v }); }
+    const day = kind === 'light' ? 1 : kind === 'game' ? 4 : type === 'medium' ? 2 : 3;
+    for (const id in ROLL) { const v = ROLL[id][4], two = id !== 'R4'; put('Roll out', id, { hold: v, sets: 1, sides: two ? 2 : 1, label: 'Foam roller', sub: `${v} seconds${two ? ' each side' : ''}` }); }
+    for (const row of WARM) {
+      const id = row[0], v = row[day]; if (!v) continue;
+      if (id === 'D1') put('Stretching', id, { hold: v, sets: 1, sides: 1, label: 'Moving', sub: `${v / 60} minutes` });
+      else if (typeof v === 'number') put('Stretching', id, { hold: v, sets: 1, sides: 2, label: 'Hold', sub: `${v} seconds each side` });
+      else put('Stretching', id, { label: 'Moving', sub: v });
+    }
     if (kind === 'game') for (const id of ['B4', 'B5', 'B6', 'B7', 'B12', 'B13']) put('Bands', id, { label: 'Light band', sub: '10 reps' });
     else for (let n = 1; n <= 11; n++) { const id = 'B' + n, s = BANDS[id][4]; put('Bands', id, s ? { hold: s, sets: 1, sides: 2, label: 'Light band', sub: s + ' seconds each side' } : { label: 'Light band', sub: kind === 'light' ? '25 smooth reps' : '10 to 12 smooth reps' }); }
     const pct = kind === 'hard' ? 60 : 50, most = kind === 'hard' ? '60% at most' : '50%';
@@ -106,10 +130,10 @@ const Drills = (() => {
     if (type === 'medium' || sprint) put(last, 'F4', { label: 'Sprints', sub: '9 sprints' });
     if (type === 'medium' || type === 'longtoss') put(last, 'F2', { label: 'Arm care', sub: '2 sets of 10 each' });
     if (type === 'light') put(last, 'F3', { label: 'Arm care', sub: '2 sets of 15' });
-    put(last, 'F1', { label: 'Hold', hold: 60, sets: 1, sides: 2, sub: '1 minute each side, 30 seconds per stretch' });
+    put(last, 'F5', { label: 'Hold', hold: 60, sets: 2, sides: 1, sub: 'Throwing arm only, 2 holds of 1 minute' });
     return out;
   }
   const stages = (list) => { const out = []; list.forEach((x, i) => { const s = out[out.length - 1]; if (s && s.name === x.stage) s.n++; else out.push({ name: x.stage, from: i, n: 1 }); }); return out; };
-  return { ALL, CLOCK, guide, steps, stages, kindOf };
+  return { ALL, CLOCK, WARM, guide, steps, stages, kindOf };
 })();
 if (typeof module !== 'undefined') module.exports = Drills;

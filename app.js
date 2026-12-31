@@ -118,7 +118,7 @@ function timerFor(x) {
   if (!x.hold) return null;
   if (K && K.id === x.id) return K;
   stopTimer(); const parts = [];
-  for (let n = 0; n < x.sets; n++) for (let s = 0; s < x.sides; s++) { if (parts.length) parts.push({ name: 'Switch sides', s: 5, gap: true }); parts.push({ name: x.sides > 1 ? (s ? 'Left side' : 'Right side') : x.name, s: x.hold }); }
+  for (let n = 0; n < x.sets; n++) for (let s = 0; s < x.sides; s++) { if (parts.length) parts.push({ name: x.sides > 1 ? 'Switch sides' : 'Quick rest', s: x.sides > 1 ? 5 : 15, gap: true }); parts.push({ name: x.sides > 1 ? (s ? 'Left side' : 'Right side') : `Hold ${n + 1} of ${x.sets}`, s: x.hold }); }
   return K = { id: x.id, parts, at: 0, left: x.hold, end: 0, on: false };
 }
 function stopTimer() { clearInterval(tick); tick = null; K = null; }
@@ -142,7 +142,7 @@ const doseNote = (k, t) => { const q = L.dose(D, k, t); return L.inRamp(D, k) &&
 /* One line about a day's throwing. */
 const throwLine = (k, t) => {
   const q = L.dose(D, k, t);
-  if (t === 'start') return D.gameTime[k] ? `Warm up at ${clockText(minus(D.gameTime[k], 55))}` : q.cap ? `${q.cap} pitches at most` : 'Game day';
+  if (t === 'start') return D.gameTime[k] ? `Warm up at ${clockText(minus(D.gameTime[k], Drills.CLOCK['Roll out']))}` : q.cap ? `${q.cap} pitches at most` : 'Game day';
   if (t === 'off') return D.games.some((g) => g.day === L.add(k, -1)) ? 'Recover from yesterday' : 'Rest your arm';
   return q.pitches ? `${(q.pitchText || String(q.pitches)).replace(' to ', '-')} pitches${q.effort ? ', effort ' + q.effort : ''}` : q.throws ? `${q.throws} throws, effort ${q.effort}` : L.TYPES[t].detail;
 };
@@ -292,9 +292,9 @@ const views = {
     const short = type === 'bullpen' && next && gap <= 3 && !L.inRamp(D, today), Q = L.dose(D, today, type), ramp = L.inRamp(D, today), S = D.sess, late = S && S.day !== today, on = S && !late, plan = type === 'off' ? [] : stepsFor(today, type), goal = goalFor(plan), time = D.gameTime[today], clash = D.rampNew && D.starts.find((s) => s >= today && s !== L.RAMP_TO && Math.abs(L.between(s, L.RAMP_TO)) <= 3);
     const days = [1, 2, 3, 4, 5, 6].map((n) => L.add(today, n));
     const main = type === 'off' ? '' : btn('startSess', on ? 'Continue session' : type === 'start' ? 'Start warmup' : 'Start session');
-    const lead = type === 'start' ? (time ? `Begin warming up at ${clockText(minus(time, 55))}` : 'Add first pitch to set your clock') : ramp && Q.throws ? (Q.pitches ? `${Q.throws} warmup throws, then ${Q.pitchText || Q.pitches} pitches` : `${Q.throws} total throws, effort ${Q.effort}`) : type === 'bullpen' ? D.penGoal + ' pitches' + (short ? ', easy effort' : '') : T.detail;
+    const lead = type === 'start' ? (time ? `Begin warming up at ${clockText(minus(time, Drills.CLOCK['Roll out']))}` : 'Add first pitch to set your clock') : ramp && Q.throws ? (Q.pitches ? `${Q.throws} warmup throws, then ${Q.pitchText || Q.pitches} pitches` : `${Q.throws} total throws, effort ${Q.effort}`) : type === 'bullpen' ? D.penGoal + ' pitches' + (short ? ', easy effort' : '') : T.detail;
     const why = type === 'off' && ramp && today >= '2027-01-15' && today <= '2027-01-17' ? "it's your planned 3-day break from throwing, so your arm can catch up." : short ? 'it keeps your command sharp without leaving you tired for your start.' : T.why[0].toLowerCase() + T.why.slice(1);
-    const count = (s) => { const l = plan.slice(s.from, s.from + s.n); return s.name === 'Stretching' ? plural(s.n, 'drill') : s.name === 'Bands' ? plural(s.n, 'move') : s.name === 'Plyo balls' ? `${goalFor(l)} throws, ${l[0].most}` : s.name === 'Throwing' ? (goalFor(l) && ramp ? `${goalFor(l) - (Q.flat || 0)} throws${Q.flat ? `, ${Q.flat} pitches` : Q.pitches ? ', then pitches' : ''}` : plural(s.n, 'drill')) : l.map((x) => x.label).filter((x, i, a) => a.indexOf(x) === i).reverse().join(', ').replace('Hold', 'Stretch').toLowerCase().replace(/^./, (c) => c.toUpperCase()); };
+    const count = (s) => { const l = plan.slice(s.from, s.from + s.n); return s.name === 'Roll out' ? plural(s.n, 'spot') : s.name === 'Stretching' ? plural(s.n, 'drill') : s.name === 'Bands' ? plural(s.n, 'move') : s.name === 'Plyo balls' ? `${goalFor(l)} throws, ${l[0].most}` : s.name === 'Throwing' ? (goalFor(l) && ramp ? `${goalFor(l) - (Q.flat || 0)} throws${Q.flat ? `, ${Q.flat} pitches` : Q.pitches ? ', then pitches' : ''}` : plural(s.n, 'drill')) : l.map((x) => x.label).filter((x, i, a) => a.indexOf(x) === i).reverse().join(', ').replace('Hold', 'Stretch').toLowerCase().replace(/^./, (c) => c.toUpperCase()); };
     const stale = (D.logs.length + D.pens.length + D.games.length >= 5) && (!D.backedUp || L.between(D.backedUp, today) >= 14);
     return `<div class="row"><h2>${L.date(today).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</h2><span class="row">${next ? `<b class="acc">${gap === 0 ? 'Start today' : gap === 1 ? 'Start tomorrow' : 'Start in ' + gap + ' days'}</b>` : ''}${gear()}</span></div>
     ${D.rampNew ? `<div class="card stack"><p><b>Your ramp-up is loaded</b> through your start on ${wk(L.RAMP_TO)}, ${mdy(L.RAMP_TO)}. Show it to your coach before the harder days.${clash ? ` You also have a start saved on ${mdy(clash)}.` : ''}</p>${clash ? btn('rampClash', `Remove the ${mdy(clash)} start`, '', `data-v="${clash}"`) : ''}${btn('rampOk', 'Got it')}</div>` : ''}
@@ -442,7 +442,7 @@ const acts = {
   reweigh: () => { F.reweigh = true; draw(); },
   startLift: (v) => { D.work ??= { day: today, type: v, i: 0, sets: {}, list: copy(L.listFor(D, v, today)) }; save(); go('workout'); },
   /* Guided session */
-  startSess: () => { D.sess ??= { day: today, type: L.plan(D, today), i: 0, n: 0, got: {} }; D.sess.got ??= {}; save(); go('session'); },
+  startSess: () => { D.sess ??= { day: today, type: L.plan(D, today), i: 0, n: 0, got: {}, v: 3 }; D.sess.got ??= {}; save(); go('session'); },
   timer: () => {
     try { sound ??= new (window.AudioContext || window.webkitAudioContext)(); sound.resume(); } catch (e) {}
     if (K.on) { K.on = false; K.left = Math.max(1, Math.ceil((K.end - Date.now()) / 1000)); clearInterval(tick); } else { K.on = true; K.end = Date.now() + K.left * 1000; runTimer(); }
@@ -726,7 +726,12 @@ document.addEventListener('change', async (e) => {
   }
 });
 function wake() {
-  const now = L.key(new Date()), changed = now !== today; today = now; L.remember(D, today); L.loadRamp(D, today); Rec.ready(D); save();
+  const now = L.key(new Date()), changed = now !== today; today = now; L.remember(D, today); L.loadRamp(D, today); Rec.ready(D);
+/* The stretching list changed length, so a session left open before that keeps its place. */
+if (D.sess && !D.sess.v) { const k = Drills.kindOf(D.sess.type), was = { light: 12, hard: 15, game: 13 }[k], now = { light: 13, hard: 16, game: 12 }[k]; D.sess.i = D.sess.i >= was ? D.sess.i + now - was : 0; D.sess.v = 2; }
+/* Rolling out was added in front of the stretching. */
+if (D.sess && D.sess.v === 2) { if (D.sess.i) D.sess.i += 5; D.sess.v = 3; }
+save();
   if (changed && view === homeView()) draw();
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { wake(); awake = null; stayAwake(); } });
