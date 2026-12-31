@@ -61,7 +61,7 @@ const Logic = (() => {
 
   // Sunday first
   const fresh = () => ({
-    v: 1, ramp: null, rampNew: false, sess: null, cues: {}, gameTime: {}, mine: {}, plans: {}, once: null, week: ['light', 'longtoss', 'off', 'light', 'medium', 'bullpen', 'off'], shutdown: true,
+    v: 1, ramp: null, rampNew: false, sess: null, cues: {}, gameTime: {}, mine: {}, plans: {}, once: null, routines: [], liftPicks: {}, week: ['light', 'longtoss', 'off', 'light', 'medium', 'bullpen', 'off'], shutdown: true,
     changes: {}, starts: [], logs: [], checks: [], pens: [], games: [], past: {}, first: null,
     arsenal: ['4-Seam', 'Sinker', 'Slider', 'Changeup'], penGoal: 25, maxPitches: 95, veloGoal: 88, draft: null, backedUp: null,
     liftWeek: ['off', 'lower', 'off', 'upper', 'off', 'full', 'off'], liftMoves: {}, liftPast: {}, liftFirst: null, lifts: [], work: null, weights: {},
@@ -223,25 +223,40 @@ const Logic = (() => {
 
   const ADDED = ['Pogo hops', 'Broad jump', 'Med ball chest pass'];
   /* The exercises in a workout: just for today, or your own version, or the original. */
-  const planOf = (D, type) => D.plans[type] || WORKOUTS[type].list;
+  const planOf = (D, type) => (D.routines.find((r) => r.id === type) || {}).list || D.plans[type] || WORKOUTS[type].list;
+  /* Your own saved routines sit next to the three built-in workouts. */
+  const MAX_ROUTINES = 5;
+  const workout = (D, type) => { const r = D.routines.find((x) => x.id === type); return r ? { name: r.name, level: 'Mine', mine: true, list: r.list } : WORKOUTS[type] && Object.hasOwn(WORKOUTS, type) ? WORKOUTS[type] : null; };
+  /* Every workout that can be picked for a day. */
+  const choices = (D) => [...Object.entries(WORKOUTS).map(([k, w]) => [k, w.name]), ...D.routines.filter((r) => r.list.length).map((r) => [r.id, r.name])];
+  /* Nothing can go on a start or the day before one. */
+  const canLift = (D, day) => !D.starts.includes(day) && !D.starts.includes(add(day, 1));
+  function dropRoutine(D, id) {
+    D.routines = D.routines.filter((r) => r.id !== id);
+    for (const k in D.liftPicks) if (D.liftPicks[k] === id) delete D.liftPicks[k];
+    for (const k in D.liftMoves) if (D.liftMoves[k] === id) D.liftMoves[k] = 'off';
+    D.liftWeek = D.liftWeek.map((t) => t === id ? 'off' : t);
+    if (D.once && D.once.type === id) D.once = null;
+  }
   const listFor = (D, type, day) => D.once && D.once.day === day && D.once.type === type ? D.once.list : planOf(D, type);
   /* Changes a workout. always also changes it for next time. */
   function changeList(D, type, day, always, fn) {
     const clone = (l) => l.map((x) => ({ ...x }));
     if (D.work && D.work.type === type) D.work.list = fn(clone(D.work.list));
     else if (!always || (D.once && D.once.day === day && D.once.type === type)) D.once = { day, type, list: fn(clone(listFor(D, type, day))) };
-    if (always) D.plans[type] = fn(clone(planOf(D, type)));
+    if (always) { const r = D.routines.find((x) => x.id === type), l = fn(clone(planOf(D, type))); if (r) r.list = l; else D.plans[type] = l; }
   }
   const addTo = (x) => (l) => { if (l.some((y) => y.name === x.name)) return l; const at = x.boom ? l.reduce((n, y, i) => y.boom ? i + 1 : n, 0) : l.length; l.splice(at, 0, { ...x }); return l; };
   const swapIn = (from, x) => (l) => { const i = l.findIndex((y) => y.name === from); if (i < 0) return addTo(x)(l); if (l.some((y) => y.name === x.name)) return l; l[i] = { ...x }; return l; };
   const dropFrom = (name) => (l) => l.length > 1 ? l.filter((y) => y.name !== name) : l;
   /* Lifts with a weight that can be followed over time. */
-  const liftNames = (D) => [...new Set([...LIFT_NAMES, ...Object.values(D.plans).flat().filter((x) => !x.boom && !x.body).map((x) => x.name), ...D.lifts.flatMap((e) => Object.keys(e.sets).filter((n) => e.sets[n].some((s) => s.w !== undefined)))])];
+  const liftNames = (D) => [...new Set([...LIFT_NAMES, ...[...Object.values(D.plans), ...D.routines.map((r) => r.list)].flat().filter((x) => !x.boom && !x.body).map((x) => x.name), ...D.lifts.flatMap((e) => Object.keys(e.sets).filter((n) => e.sets[n].some((s) => s.w !== undefined)))])];
 
   /* Hardest right after a start, lightest right before one, nothing the day before or the day of. */
   function liftPlan(D, day, today) {
     if (today && day < today && D.liftPast[day]) return D.liftPast[day];
     if (D.starts.includes(day) || D.starts.includes(add(day, 1))) return 'off';
+    if (D.liftPicks[day]) return D.liftPicks[day];
     if (D.liftMoves[day]) return D.liftMoves[day];
     const prev = D.starts.filter((s) => s < day && between(s, day) <= 6).pop(), next = D.starts.find((s) => s > day);
     const left = next ? between(day, next) : 99;
@@ -261,14 +276,14 @@ const Logic = (() => {
     }
     return out;
   }
-  function moveLift(D, from, to) { const type = liftPlan(D, from); D.liftMoves[from] = 'off'; D.liftMoves[to] = type; }
+  function moveLift(D, from, to) { const type = liftPlan(D, from); delete D.liftPicks[from]; delete D.liftPicks[to]; D.liftMoves[from] = 'off'; D.liftMoves[to] = type; }
   /* Did a workout on a different day than planned? Trade the days, so it isn't counted as a miss later. */
   function settleLift(D, day, type) {
     const planned = liftPlan(D, day);
     if (planned === type) return;
     for (let n = 1; n <= 6; n++) {
       const k = add(day, n);
-      if (liftPlan(D, k) === type) { D.liftMoves[k] = planned; D.liftMoves[day] = type; return; }
+      if (liftPlan(D, k) === type) { delete D.liftPicks[k]; delete D.liftPicks[day]; D.liftMoves[k] = planned; D.liftMoves[day] = type; return; }
     }
   }
   /* Workouts since the last planned one you missed. Rest days don't matter. */
@@ -306,21 +321,25 @@ const Logic = (() => {
     D.arsenal = ALL_PITCHES.filter((p) => Array.isArray(D.arsenal) && D.arsenal.includes(p));
     if (!D.arsenal.length) D.arsenal = fresh().arsenal;
     const plain = (o) => o && typeof o === 'object' && !Array.isArray(o);
-    for (const k of ['liftMoves', 'liftPast', 'weights', 'cues', 'gameTime', 'mine', 'plans']) if (!plain(D[k])) D[k] = {};
+    for (const k of ['liftMoves', 'liftPast', 'weights', 'cues', 'gameTime', 'mine', 'plans', 'liftPicks']) if (!plain(D[k])) D[k] = {};
     if (!Array.isArray(D.lifts)) D.lifts = [];
-    if (!Array.isArray(D.liftWeek) || D.liftWeek.length !== 7 || !D.liftWeek.every((t) => t === 'off' || WORKOUTS[t])) D.liftWeek = fresh().liftWeek;
     const tidy = (l) => Array.isArray(l) ? l.filter((x) => plain(x) && typeof x.name === 'string' && x.name).map((x) => ({ ...x, sets: Math.min(10, Math.max(1, parseInt(x.sets, 10) || 3)), reps: Math.min(100, Math.max(1, parseInt(x.reps, 10) || 8)) })) : [];
+    D.routines = (Array.isArray(D.routines) ? D.routines : []).filter((r) => plain(r) && typeof r.id === 'string' && !WORKOUTS[r.id] && r.id !== 'off' && typeof r.name === 'string' && r.name).slice(0, MAX_ROUTINES).map((r) => ({ id: r.id, name: r.name.slice(0, 20), list: tidy(r.list) }));
+    const real = (t) => !!workout(D, t);
+    if (!Array.isArray(D.liftWeek) || D.liftWeek.length !== 7 || !D.liftWeek.every((t) => t === 'off' || real(t))) D.liftWeek = fresh().liftWeek;
+    for (const k in D.liftPicks) if (!real(D.liftPicks[k])) delete D.liftPicks[k];
+    for (const k in D.liftMoves) if (D.liftMoves[k] !== 'off' && !real(D.liftMoves[k])) D.liftMoves[k] = 'off';
     for (const k in D.plans) { D.plans[k] = tidy(D.plans[k]); if (!WORKOUTS[k] || !D.plans[k].length) delete D.plans[k]; }
     for (const k in D.mine) { const x = D.mine[k]; if (!plain(x) || !Array.isArray(x.m)) delete D.mine[k]; else { x.name = k; x.sets = parseInt(x.sets, 10) || 3; x.reps = parseInt(x.reps, 10) || 8; } }
-    if (D.once) { if (!plain(D.once) || !WORKOUTS[D.once.type] || !tidy(D.once.list).length) D.once = null; else D.once.list = tidy(D.once.list); }
+    if (D.once) { if (!plain(D.once) || !real(D.once.type) || !tidy(D.once.list).length) D.once = null; else D.once.list = tidy(D.once.list); }
     if (D.sess && !(plain(D.sess) && TYPES[D.sess.type] && D.sess.type !== 'off' && typeof D.sess.day === 'string')) D.sess = null;
-    if (D.work && !WORKOUTS[D.work.type]) D.work = null;
+    if (D.work && !real(D.work.type)) D.work = null;
     // A workout left open by an older version keeps the exercises it started with.
-    if (D.work && !tidy(D.work.list).length) D.work.list = WORKOUTS[D.work.type].list.filter((x) => !ADDED.includes(x.name)).map((x) => ({ ...x })); else if (D.work) D.work.list = tidy(D.work.list);
+    if (D.work && !tidy(D.work.list).length) D.work.list = workout(D, D.work.type).list.filter((x) => !ADDED.includes(x.name)).map((x) => ({ ...x })); else if (D.work) D.work.list = tidy(D.work.list);
     if (D.work) D.work.i = Math.min(Math.max(0, parseInt(D.work.i, 10) || 0), D.work.list.length - 1);
     D.liftPick = Array.isArray(D.liftPick) ? D.liftPick.filter((n) => liftNames(D).includes(n)).slice(0, 4) : fresh().liftPick;
     return D;
   }
-  return { RAMP, RAMP_FROM, RAMP_TO, inRamp, dose, loadRamp, rampStart, planOf, listFor, changeList, addTo, swapIn, dropFrom, liftNames, PITCHES, ALL_PITCHES, WORKOUTS, LIFT_NAMES, liftPlan, liftDone, moveTargets, moveLift, settleLift, liftStreak, lastSets, liftHistory, weekWeights, TYPES, PICKABLE, ELBOW, fresh, key, date, add, between, weekday, plan, remember, aroundStart, addStart, removeStart, restDays, afterGame, warnings, threw, needsCheck, onPlan, miss, command, velos, weeks, readBackup, short };
+  return { MAX_ROUTINES, workout, choices, canLift, dropRoutine, RAMP, RAMP_FROM, RAMP_TO, inRamp, dose, loadRamp, rampStart, planOf, listFor, changeList, addTo, swapIn, dropFrom, liftNames, PITCHES, ALL_PITCHES, WORKOUTS, LIFT_NAMES, liftPlan, liftDone, moveTargets, moveLift, settleLift, liftStreak, lastSets, liftHistory, weekWeights, TYPES, PICKABLE, ELBOW, fresh, key, date, add, between, weekday, plan, remember, aroundStart, addStart, removeStart, restDays, afterGame, warnings, threw, needsCheck, onPlan, miss, command, velos, weeks, readBackup, short };
 })();
 if (typeof module !== 'undefined') module.exports = Logic;

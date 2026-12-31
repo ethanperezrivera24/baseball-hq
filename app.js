@@ -66,6 +66,8 @@ const weighCard = () => D.weights[today] && !F.reweigh ? `<div class="card row">
   : `<div class="card stack"><div class="row"><label for="lb"><b>Morning weight</b></label><span class="row" style="gap:8px"><input class="box ${bad('lb')}" id="lb" inputmode="decimal" maxlength="5" placeholder="lb" value="${esc(F.lb ?? D.weights[today] ?? '')}">${btn('weigh', 'Save')}</span></div>${err('lb')}</div>`;
 const gear = () => btn('open', PIC.gear, 'link', 'data-v="settings" aria-label="Settings"');
 const movePick = (k) => { const to = L.moveTargets(D, k, today); return to.length ? `<select data-move="${k}" aria-label="Move ${wk(k)} workout"><option value="">Move</option>${to.map((t) => `<option value="${t}">To ${t === today ? 'today' : wk(t)}</option>`).join('')}</select>` : ''; };
+/* Picks a workout for one day: the three built-in ones or any saved routine. */
+const pickDay = (k) => { const now = L.liftPlan(D, k); return L.canLift(D, k) && !L.liftDone(D, k) ? `<select data-pickday="${k}" aria-label="Change ${wk(k)} workout"><option value="">Change</option>${L.choices(D).filter(([v]) => v !== now).map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('')}${D.liftPicks[k] ? '<option value="reset">Back to plan</option>' : ''}</select>` : ''; };
 /* Points for a small line chart. */
 const points = (list, w, h, pad) => { const lo = Math.min(...list), hi = Math.max(...list), y = (n) => hi === lo ? h / 2 : pad + (h - 2 * pad) * (hi - n) / (hi - lo); return list.map((n, i) => [pad + (w - 2 * pad) * i / Math.max(1, list.length - 1), y(n)].map((x) => Math.round(x * 10) / 10)); };
 
@@ -164,11 +166,19 @@ const views = {
   /* The exercises in one workout: swap, remove, add. */
   moves() {
     const list = L.listFor(D, F.type, today), always = (F.scope ??= 'today') === 'always', show = always ? L.planOf(D, F.type) : list;
-    return `${page(L.WORKOUTS[F.type].name)}${scope()}<p class="mute small mid">${always ? 'Changes here stick for every ' + L.WORKOUTS[F.type].name.toLowerCase() + ' workout.' : 'Changes here are only for today.'}</p>
+    const W = L.workout(D, F.type), one = W.mine;
+    return `${page(esc(W.name))}${one && !W.list.length ? '<p class="mute mid">Nothing here yet. Add your first exercise.</p>' : `${scope()}<p class="mute small mid">${always ? one ? 'Changes here are saved to this routine.' : 'Changes here stick for every ' + W.name.toLowerCase() + ' workout.' : 'Changes here are only for today.'}</p>`}
     <div class="items">${show.map((x) => `<div class="mv"><span><b>${esc(x.name)}</b><br><span class="mute small">${doseOf(x)}</span></span><span class="row" style="gap:6px">${btn('swap', 'Swap', '', `data-v="${esc(x.name)}" aria-label="Swap ${esc(x.name)}"`)}${btn('dropMove', PIC.trash, 'ico', `data-v="${esc(x.name)}" aria-label="Remove ${esc(x.name)}"`)}</span></div>`).join('')}</div>${err('drop')}
     ${btn('addMove', 'Add an exercise', 'main')}
-    <div class="card">${Body.draw(zonesOf(show), esc(zoneText(zonesOf(show))))}<p class="mute small mid" style="margin-top:8px">${zoneText(zonesOf(show))}</p></div>
-    ${D.plans[F.type] || (D.once && D.once.day === today && D.once.type === F.type) ? btn('resetMoves', 'Go back to the original list', 'link') : ''}`;
+    ${show.length ? `<div class="card">${Body.draw(zonesOf(show), esc(zoneText(zonesOf(show))))}<p class="mute small mid" style="margin-top:8px">${zoneText(zonesOf(show))}</p></div>` : ''}
+    ${one ? `${btn('renameRoutine', 'Rename')}${trash('dropRoutine', 'Delete routine')}` : ''}
+    ${(D.plans[F.type] && !one) || (D.once && D.once.day === today && D.once.type === F.type) ? btn('resetMoves', 'Go back to the original list', 'link') : ''}`;
+  },
+  /* Naming a new routine, or renaming one. */
+  routine() {
+    return `${form(F.edit ? 'Rename' : 'New routine', F.edit ? 'routineBack' : 'home')}<label class="field">Name<input data-n="name" class="${bad('name')}" maxlength="20" placeholder="Arm day" value="${esc(F.name ?? '')}"></label>${err('name')}
+    ${F.edit ? '' : `<div class="stack"><h2>Start with</h2><div class="g2">${[['', 'Empty'], ...L.choices(D)].map(([v, t]) => btn('routineFrom', esc(t), (F.from || '') === v ? 'on' : '', `data-v="${esc(v)}" aria-pressed="${(F.from || '') === v}"`)).join('')}</div><p class="mute small">Starting from a workout copies its exercises. Changing your copy won't change the original.</p></div>`}
+    ${btn('saveRoutine', F.edit ? 'Save name' : 'Create routine', 'main')}`;
   },
   /* Swapping one exercise for another, or adding one. */
   swap() {
@@ -195,18 +205,19 @@ const views = {
     ${dosePick()}${scope()}${btn('saveOwn', 'Save and use it', 'main')}`;
   },
   lift() {
-    const type = L.liftPlan(D, today), W = L.WORKOUTS[type], done = L.liftDone(D, today), n = L.liftStreak(D, today), game = D.starts.includes(today), before = D.starts.includes(L.add(today, 1)), after = D.starts.includes(L.add(today, -1));
-    const why = { lower: after ? 'you started yesterday, so your legs get the most time to recover before the next one.' : 'legs and hips are where a lot of your velocity comes from.', upper: 'a strong back and shoulders help slow your arm down after release.', full: "it keeps you strong without making you sore." }[type];
+    const type = L.liftPlan(D, today), W = L.workout(D, type), done = L.liftDone(D, today), n = L.liftStreak(D, today), game = D.starts.includes(today), before = D.starts.includes(L.add(today, 1)), after = D.starts.includes(L.add(today, -1));
+    const why = { lower: after ? 'you started yesterday, so your legs get the most time to recover before the next one.' : 'legs and hips are where a lot of your velocity comes from.', upper: 'a strong back and shoulders help slow your arm down after release.', full: "it keeps you strong without making you sore." }[type] || 'you picked this one for today.';
     const days = [1, 2, 3, 4, 5, 6].map((x) => L.add(today, x));
     const show = F.body || (W ? type : days.map((k) => L.liftPlan(D, k)).find((t) => t !== 'off') || 'lower'), Z = zonesOf(D.work && D.work.type === show ? D.work.list : L.listFor(D, show, today));
     return `<div class="row"><h2>${L.date(today).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</h2><span class="row" style="gap:6px">${flame(n, true, F.grew)}<b>${n} in a row</b>${gear()}</span></div>
     ${weighCard()}
-    <div class="hero"><div class="big">${W ? W.name : 'Rest'}</div><p class="lead">${W ? W.level + ' day of the week' : game ? 'Game day' : before ? 'Day before your start' : 'No lifting today'}</p><p class="small">Why: ${W ? why : game || before ? 'you want fresh legs on the mound.' : "you get stronger while you recover. Rest days don't break your streak."}</p>${D.work ? btn('open', 'Continue workout', '', 'data-v="workout"') : done ? '<b>Done for today</b>' : W ? btn('startLift', 'Start workout', '', `data-v="${type}"`) : ''}</div>
-    ${W && !done && !D.work ? `<div class="card row"><span>Can't lift today? Move it and keep your streak.</span>${movePick(today)}</div>` : ''}
-    <div class="card stack"><h2>Muscles worked</h2>${seg('body', Object.entries(L.WORKOUTS).map(([k, w]) => [k, w.name]), show, 'Workout')}${Body.draw(Z, esc(zoneText(Z)))}<p class="mute small mid">${zoneText(Z)}</p>${D.work && D.work.type === show ? '' : btn('openMoves', 'Change exercises', '', `data-v="${show}"`)}</div>
+    <div class="hero"><div class="big wrap ${W && W.name.length > 9 ? 'long' : ''}">${W ? esc(W.name) : 'Rest'}</div><p class="lead">${W ? W.mine ? 'My routine, ' + plural(L.listFor(D, type, today).length, 'exercise') : W.level + ' day of the week' : game ? 'Game day' : before ? 'Day before your start' : 'No lifting today'}</p><p class="small">Why: ${W ? why : game || before ? 'you want fresh legs on the mound.' : "you get stronger while you recover. Rest days don't break your streak."}</p>${D.work ? btn('open', 'Continue workout', '', 'data-v="workout"') : done ? '<b>Done for today</b>' : W ? btn('startLift', 'Start workout', '', `data-v="${type}"`) : ''}</div>
+    ${done || D.work || !L.canLift(D, today) ? '' : `<div class="card two"><div class="row"><span>${W ? 'Want a different routine?' : 'Want to lift anyway?'}</span>${pickDay(today)}</div>${W && movePick(today) ? `<div class="row"><span>Can't lift today? Move it and keep your streak.</span>${movePick(today)}</div>` : ''}</div>`}
+    <div class="card stack"><h2>Muscles worked</h2><div class="g3" role="group" aria-label="Workout">${L.choices(D).map(([v, t]) => btn('body', esc(t), v === show ? 'on' : '', `data-v="${esc(v)}" aria-pressed="${v === show}"`)).join('')}</div>${Body.draw(Z, esc(zoneText(Z)))}<p class="mute small mid">${zoneText(Z)}</p>${D.work ? '' : btn('openMoves', 'Change exercises', '', `data-v="${show}"`)}</div>
+    <div class="stack"><div class="row"><h2>My routines</h2><span class="mute small">${D.routines.length} of ${L.MAX_ROUTINES}</span></div>${D.routines.length ? `<div class="items">${D.routines.map((x) => btn('openRoutine', `<span><b>${esc(x.name)}</b><br><span class="mute small">${x.list.length ? plural(x.list.length, 'exercise') : 'Empty. Add an exercise to use it.'}</span></span>${PIC.more}`, 'item', `data-v="${esc(x.id)}"`)).join('')}</div>` : '<p class="mute small">Build your own workouts, then pick them with Change on any day.</p>'}${D.routines.length < L.MAX_ROUTINES ? btn('newRoutine', 'New routine') : ''}</div>
     <div class="g2">${btn('open', 'Trends', '', 'data-v="ltrends"')}${btn('open', 'History', '', 'data-v="lhistory"')}</div>
-    <div><h2 style="padding-bottom:8px">Next 6 days</h2>${days.map((k) => { const t = L.liftPlan(D, k), s = D.starts.includes(k); return `<div class="day"><span>${wk(k)}</span><span class="${s ? 'acc' : t === 'off' ? 'mute' : ''}">${s ? 'Start' : t === 'off' ? 'Rest' : L.WORKOUTS[t].name}${t !== 'off' ? ` <span class="mute small reg">${L.WORKOUTS[t].level}</span>` : ''}</span>${t === 'off' ? '' : movePick(k)}</div>`; }).join('')}</div>
-    ${D.work ? '' : `<div class="stack"><h2>Do a different workout today</h2><div class="g3">${Object.entries(L.WORKOUTS).map(([k, w]) => btn('startLift', w.name, '', `data-v="${k}"`)).join('')}</div></div>`}`;
+    <div><h2 style="padding-bottom:8px">Next 6 days</h2>${days.map((k) => { const t = L.liftPlan(D, k), s = D.starts.includes(k); return `<div class="day"><span>${wk(k)}</span><span class="${s ? 'acc' : t === 'off' ? 'mute' : ''}">${s ? 'Start' : t === 'off' ? 'Rest' : esc(L.workout(D, t).name)}${t !== 'off' ? ` <span class="mute small reg">${L.workout(D, t).level}</span>` : ''}</span>${t === 'off' ? '' : movePick(k)}${pickDay(k)}</div>`; }).join('')}</div>
+    ${D.work || (!done && L.canLift(D, today)) ? '' : `<div class="stack"><h2>Do a different workout today</h2><div class="g3">${L.choices(D).map(([k, t]) => btn('startLift', esc(t), '', `data-v="${esc(k)}"`)).join('')}</div></div>`}`;
   },
   workout() {
     const K = D.work; if (!K) return views.lift();
@@ -216,7 +227,7 @@ const views = {
       return `<div class="lift ${weighted ? '' : 'nw'}"><b>${i + 1}</b>${weighted ? `<input class="${bad('w' + i)}" data-set="${i}" data-f="w" inputmode="decimal" maxlength="5" aria-label="Set ${i + 1} weight in pounds" placeholder="${g ?? 'lb'}" value="${esc(s.w)}">` : ''}<input class="${bad('r' + i)}" data-set="${i}" data-f="r" inputmode="numeric" maxlength="3" aria-label="Set ${i + 1} reps" placeholder="${x.reps}" value="${esc(s.r)}">${btn('check', `<span>${PIC.check}</span>`, 'ck' + (F.pop === i ? ' pop' : ''), `data-v="${i}" aria-pressed="${!!s.done}" aria-label="Set ${i + 1} done"`)}</div>${err('w' + i)}${err('r' + i)}`;
     }).join('');
     const first = weighted && !old.length && !sets.some((s) => s.done);
-    return `${bar(btn('leaveLift', 'Close', 'link'), `<b>${L.WORKOUTS[K.type].name}, ${K.i + 1} of ${list.length}</b>`, btn('finishLift', 'Finish', 'link'))}
+    return `${bar(btn('leaveLift', 'Close', 'link'), `<b>${esc(L.workout(D, K.type).name)}, ${K.i + 1} of ${list.length}</b>`, btn('finishLift', 'Finish', 'link'))}
     <div class="dots" aria-hidden="true">${list.map((l, i) => `<i class="${i === K.i ? 'now' : (K.sets[l.name] || []).filter((s) => s.done).length >= l.sets ? 'done' : ''}"></i>`).join('')}</div>
     <div class="row"><div class="stack tight" style="flex:1;min-width:0"><b class="acc small">${x.boom ? 'Explosive' : 'Strength'}</b><h1 class="wrap">${esc(x.full || x.name)}</h1><p class="mute">${doseOf(x)}</p></div><div style="width:138px;flex-shrink:0">${mini(moveOf(x.name).m)}</div></div>
     ${btn('swap', 'Taken? Swap it', '', `data-v="${esc(x.name)}"`)}
@@ -238,11 +249,11 @@ const views = {
     }).join('') || '<p class="mute">Choose up to 4 lifts to follow.</p>'}</div>`;
   },
   lhistory() {
-    const now = F.filter || 'all', all = D.lifts.map((e) => ({ e, l: 'lifts', t: L.WORKOUTS[e.type]?.name || 'Workout', s: plural(Object.values(e.sets).flat().length, 'set') })).filter((x) => now === 'all' || x.e.type === now);
-    return `${page('History')}${seg('filter', [['all', 'All'], ...Object.entries(L.WORKOUTS).map(([k, w]) => [k, w.name])], now, 'Show')}${byWeek(all) || `<div class="card stack"><p>${D.lifts.length ? 'None of these yet.' : 'No workouts yet. Finished workouts show up here, and you can tap one to fix it.'}</p></div>`}`;
+    const now = F.filter || 'all', all = D.lifts.map((e) => ({ e, l: 'lifts', t: esc(e.name || L.workout(D, e.type)?.name || 'Workout'), s: plural(Object.values(e.sets).flat().length, 'set') })).filter((x) => now === 'all' || (now === 'mine' ? !L.WORKOUTS[x.e.type] : x.e.type === now)), own = D.lifts.some((e) => !L.WORKOUTS[e.type]);
+    return `${page('History')}${seg('filter', [['all', 'All'], ...Object.entries(L.WORKOUTS).map(([k, w]) => [k, w.name]), ...(own ? [['mine', 'Mine']] : [])], now, 'Show')}${byWeek(all) || `<div class="card stack"><p>${D.lifts.length ? 'None of these yet.' : 'No workouts yet. Finished workouts show up here, and you can tap one to fix it.'}</p></div>`}`;
   },
   liftEdit() {
-    const w = L.WORKOUTS[E.type];
+    const w = { name: esc(E.name || L.workout(D, E.type)?.name || 'Workout') };
     return `${form(`${w?.name || 'Workout'}, ${mdy(E.day)}`, 'back')}${Object.entries(E.sets).map(([n, list], a) => `<div class="stack" style="gap:8px"><h2>${esc(n)}</h2>${list.map((s, i) => { const has = s.w !== undefined, k = a + '-' + i; return `<div class="lift nw" style="grid-template-columns:32px ${has ? 'minmax(0,1fr) ' : ''}minmax(0,1fr)"><b>${i + 1}</b>${has ? `<input class="${bad('w' + k)}" data-e="${a}" data-i="${i}" data-f="w" inputmode="decimal" maxlength="5" aria-label="${esc(n)} set ${i + 1} weight in pounds" value="${esc(s.w)}">` : ''}<input class="${bad('r' + k)}" data-e="${a}" data-i="${i}" data-f="r" inputmode="numeric" maxlength="3" aria-label="${esc(n)} set ${i + 1} reps" value="${esc(s.r)}"></div>${err('w' + k)}${err('r' + k)}`; }).join('')}</div>`).join('')}
     <p class="mute small">Weight on the left, reps on the right.</p>${trash('del', 'Delete workout')}${foot(btn('saveLiftEdit', 'Save changes', 'main'))}`;
   },
@@ -360,7 +371,7 @@ const views = {
     <div class="card"><label class="set"><span><b>Shutdown</b><br><span class="mute small">Light throwing Monday, Wednesday and Friday only. Turning it off goes straight to your full week, so build up first.</span></span><input class="switch" type="checkbox" role="switch" aria-label="Shutdown" data-shutdown ${D.shutdown ? 'checked' : ''}></label></div>
     ${today <= L.RAMP_TO ? `<div class="card"><label class="set"><span><b>Ramp-up</b><br><span class="mute small">Day-by-day throwing through ${mdy(L.RAMP_TO)}. Off uses your normal week. Shutdown pauses it.</span></span><input class="switch" type="checkbox" role="switch" aria-label="Ramp-up" data-ramp ${D.ramp ? 'checked' : ''}></label></div>` : ''}
     <div class="stack"><h2>Normal week</h2><div class="card">${[1, 2, 3, 4, 5, 6, 0].map((i) => `<label class="set">${names[i]}<select data-week="${i}">${L.PICKABLE.map((p) => `<option value="${p}" ${D.week[i] === p ? 'selected' : ''}>${L.TYPES[p].name}</option>`).join('')}</select></label>`).join('')}</div></div>
-    <div class="stack"><h2>Normal lifting week</h2><p class="mute small">Used when no start is close. Around a start, the app sets it: lower the day after, upper 3 days after, full body 5 days after, and nothing the day before.</p><div class="card">${[1, 2, 3, 4, 5, 6, 0].map((i) => `<label class="set">${names[i]}<select data-liftweek="${i}"><option value="off">Rest</option>${Object.entries(L.WORKOUTS).map(([k, w]) => `<option value="${k}" ${D.liftWeek[i] === k ? 'selected' : ''}>${w.name}</option>`).join('')}</select></label>`).join('')}</div></div>
+    <div class="stack"><h2>Normal lifting week</h2><p class="mute small">Used when no start is close. Around a start, the app sets it: lower the day after, upper 3 days after, full body 5 days after, and nothing the day before.</p><div class="card">${[1, 2, 3, 4, 5, 6, 0].map((i) => `<label class="set">${names[i]}<select data-liftweek="${i}"><option value="off">Rest</option>${L.choices(D).map(([k, n]) => `<option value="${esc(k)}" ${D.liftWeek[i] === k ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>`).join('')}</div></div>
     <div class="stack"><h2>Starts</h2><div class="card">${D.starts.filter((s) => s >= today).map((s) => `<div class="set">${L.short(s)}${trash('delStart', 'Remove', `data-v="${s}" aria-label="Remove start on ${mdy(s)}"`)}</div>`).join('') || '<span class="mute">No starts coming up</span>'}</div></div>
     <div class="stack"><h2>Numbers</h2><div class="card">${num('penGoal', 'Pitches in a bullpen')}${num('veloGoal', 'Velo goal')}<label class="set"><span>Game pitch limit<br><span class="mute small">95 at ages 15-16, 105 at 17 and up</span></span><select data-max><option ${D.maxPitches === 95 ? 'selected' : ''}>95</option><option ${D.maxPitches === 105 ? 'selected' : ''}>105</option></select></label></div></div>
     <div class="stack"><h2>Backup</h2><p class="mute small">Your logs are only on this phone. Save a backup to Files every week or so.${D.backedUp ? ' Last one: ' + mdy(D.backedUp) + '.' : ''}</p><div class="g2">${btn('backup', 'Save a backup')}${btn('pick', 'Restore a backup')}</div><input type="file" id="file" accept=".json,application/json" hidden></div>`;
@@ -440,7 +451,24 @@ const acts = {
   cueSave: () => { D.cues[F.key] = { do: F.g.do.trim(), feel: F.g.feel.trim(), watch: F.g.watch.trim() }; if (save()) toast('Cues saved'); acts.cueBack(); },
   cueReset: () => { delete D.cues[F.key]; save(); acts.cueBack(); },
   /* Changing exercises */
-  openMoves: (v) => go('moves', { type: v }),
+  openMoves: (v) => go('moves', { type: v, scope: L.workout(D, v).mine ? 'always' : 'today' }),
+  openRoutine: (v) => { if (D.work) return toast('Finish your open workout first'); go('moves', { type: v, scope: 'always' }); },
+  newRoutine: () => { if (D.work) return toast('Finish your open workout first'); go('routine', { name: '', from: '' }); },
+  renameRoutine: () => go('routine', { edit: F.type, name: L.workout(D, F.type).name }),
+  routineBack: () => acts.openMoves(F.edit),
+  routineFrom: (v) => { F.from = v; draw(); },
+  saveRoutine: () => {
+    const name = (F.name || '').trim().replace(/\s+/g, ' ');
+    if (!name) return fail('name', 'Give it a name first.');
+    if ([...Object.values(L.WORKOUTS), ...D.routines.filter((r) => r.id !== F.edit)].some((r) => r.name.toLowerCase() === name.toLowerCase())) return fail('name', 'You already have a workout with that name.');
+    if (F.edit) { D.routines.find((r) => r.id === F.edit).name = name; if (save()) toast('Renamed'); return acts.openMoves(F.edit); }
+    if (D.routines.length >= L.MAX_ROUTINES) return fail('name', 'You have 5 routines. Delete one to make room.');
+    const r = { id: 'r' + id(), name, list: F.from ? copy(L.planOf(D, F.from)) : [] }; D.routines.push(r); if (save()) toast('Routine created'); acts.openRoutine(r.id);
+  },
+  dropRoutine: async () => {
+    const r = L.workout(D, F.type); if (await ask({ title: `Delete ${esc(r.name)}?`, text: 'Any day you planned it goes back to your normal week. Workouts you already logged stay.', kill: 'Delete routine', no: 'Keep it' }) !== 'kill') return;
+    L.dropRoutine(D, F.type); if (save()) toast('Routine deleted'); go('lift');
+  },
   scope: (v) => { F.scope = v; draw(); },
   moveCtx: () => ({ type: F.type || D.work.type, scope: F.scope || 'today' }),
   swap: (v) => { const c = acts.moveCtx(), x = (c.scope === 'always' && !D.work ? L.planOf(D, c.type) : D.work ? D.work.list : L.listFor(D, c.type, today)).find((y) => y.name === v); go('swap', { ...c, from: v, sets: x.sets, reps: x.reps, base: x }); },
@@ -479,12 +507,12 @@ const acts = {
     const W = D.work, always = !W && F.scope === 'always', type = W ? W.type : F.type, list = W ? W.list : always ? L.planOf(D, type) : L.listFor(D, type, today);
     if (list.length === 1) return fail('drop', 'Keep at least one exercise.');
     const did = W && (W.sets[v] || []).some((s) => s.done);
-    if ((W || always) && await ask({ title: `Remove ${esc(v)}?`, text: did ? "The sets you finished on it won't be saved." : always ? `It comes out of every ${L.WORKOUTS[type].name.toLowerCase()} workout. You can add it back.` : 'Just for today. It will be back next time.', kill: 'Remove it', no: 'Keep it' }) !== 'kill') return;
+    if ((W || always) && await ask({ title: `Remove ${esc(v)}?`, text: did ? "The sets you finished on it won't be saved." : always ? L.workout(D, type).mine ? 'It comes out of this routine. You can add it back.' : `It comes out of every ${L.workout(D, type).name.toLowerCase()} workout. You can add it back.` : 'Just for today. It will be back next time.', kill: 'Remove it', no: 'Keep it' }) !== 'kill') return;
     L.changeList(D, type, today, always, L.dropFrom(v));
     if (W) { delete W.sets[v]; W.i = Math.min(W.i, W.list.length - 1); }
     if (save()) toast(`${v} removed`); if (W) go('workout'); else { const y = scrollY; draw(); scrollTo(0, y); }
   },
-  resetMoves: async () => { if (await ask({ title: 'Go back to the original list?', text: 'Your changes to this workout go away. Your logs stay.', kill: 'Use the original', no: 'Keep my changes' }) !== 'kill') return; delete D.plans[F.type]; if (D.once && D.once.type === F.type) D.once = null; save(); draw(); },
+  resetMoves: async () => { if (await ask({ title: 'Go back to the original list?', text: L.workout(D, F.type).mine ? "Today's changes go away. Your saved routine stays." : 'Your changes to this workout go away. Your logs stay.', kill: 'Use the original', no: 'Keep my changes' }) !== 'kill') return; delete D.plans[F.type]; if (D.once && D.once.type === F.type) D.once = null; save(); draw(); },
   dropMine: async () => {
     const n = F.to; if (await ask({ title: `Delete ${esc(n)}?`, text: 'It comes off your list. Workouts you already logged with it stay.', kill: 'Delete it', no: 'Keep it' }) !== 'kill') return;
     delete D.mine[n]; delete D.cues[n]; for (const k in D.plans) D.plans[k] = L.dropFrom(n)(D.plans[k]); save(); go('every', { ...F, to: null });
@@ -509,7 +537,7 @@ const acts = {
     const was = L.liftStreak(D, today);
     L.settleLift(D, K.day, K.type);
     if (K.day < today) D.liftPast[K.day] = K.type;
-    D.lifts.push({ id: id(), day: K.day, type: K.type, sets }); D.work = null; if (D.once && D.once.type === K.type) D.once = null;
+    const W = L.workout(D, K.type); D.lifts.push({ id: id(), day: K.day, type: K.type, ...(W.mine ? { name: W.name } : {}), sets }); D.work = null; if (D.once && D.once.type === K.type) D.once = null;
     if (save()) toast('Workout saved'); go('lift', { grew: L.liftStreak(D, today) > was });
   },
   leaveLift: async () => {
@@ -648,6 +676,7 @@ document.addEventListener('change', async (e) => {
   const t = e.target, d = t.dataset;
   if (d.change) { if (d.change === today && D.sess && !D.sess.n) D.sess = null; if (t.value === 'reset') delete D.changes[d.change]; else if (t.value) D.changes[d.change] = t.value; save(); draw(); }
   else if ('date' in d) { if (t.value) F.date = t.value; if (view === 'start' && F.date < today) F.date = today; if (view !== 'start' && F.date > today) F.date = today; draw(); }
+  else if (d.pickday) { if (t.value) { if (t.value === 'reset') delete D.liftPicks[d.pickday]; else D.liftPicks[d.pickday] = t.value; save(); F.body = null; draw(); toast(`${d.pickday === today ? 'Today' : wk(d.pickday)}: ${L.workout(D, L.liftPlan(D, d.pickday))?.name || 'Rest'}`); } }
   else if (d.move) { if (t.value) { L.moveLift(D, d.move, t.value); save(); draw(); toast('Moved to ' + (t.value === today ? 'today' : wk(t.value))); } }
   else if ('mph' in d) { if (t.value && !(+t.value >= 30 && +t.value <= 110)) { t.classList.add('bad'); const m = $('#mph-err'); m.textContent = 'Not saved. Enter a speed from 30 to 110 mph.'; m.hidden = false; toast('That mph was not saved'); } }
   else if (d.liftweek) { D.liftWeek[+d.liftweek] = t.value; save(); }

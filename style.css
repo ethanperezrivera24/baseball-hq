@@ -77,3 +77,5 @@ a.btn { display: flex; align-items: center; justify-content: center; min-height:
 .mv { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--card); padding: 10px 12px 10px 14px; min-height: 64px; } .mv + .mv { border-top: 1px solid #2e2e31; } .mv button { background: var(--up); min-height: 44px; font-size: 15px; padding: 0 12px; } .mv > :first-child { min-width: 0; } .mv .row { flex-shrink: 0; } .mv button.ico { width: 44px; padding: 0; display: flex; align-items: center; justify-content: center; color: var(--mute); }
 input[type=time] { -webkit-appearance: none; appearance: none; color-scheme: dark; }
 .solo a.btn { display: none; } .solo button { width: 100%; } label.note textarea { min-height: 92px; }
+.two { display: flex; flex-direction: column; gap: 10px; } .two .row + .row { border-top: 1px solid #333336; padding-top: 10px; } .hero .big.long { font-size: 42px; } .big.wrap { overflow-wrap: anywhere; }
+[data-pickday], [data-move] { max-width: 92px; }
