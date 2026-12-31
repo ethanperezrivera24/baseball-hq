@@ -110,6 +110,10 @@ const clockText = (k) => { const [h, m] = k.split(':').map(Number); return `${h 
 const minus = (time, n) => { const [h, m] = time.split(':').map(Number), t = (h * 60 + m - n + 1440) % 1440; return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
 const twoAfter = (day) => D.starts.includes(L.add(day, -2));
 const stepsFor = (day, type) => Drills.steps(type, L.dose(D, day, type), L.inRamp(D, day), twoAfter(day) && type !== 'start');
+/* The next day of a kind, so a routine shows real numbers. */
+const nextOf = (type) => { for (let n = 0; n < 60; n++) { const k = L.add(today, n); if (L.plan(D, k, today) === type) return k; } return ''; };
+const routineOf = (type) => stepsFor(nextOf(type) || (L.inRamp(D, today) ? L.add(L.RAMP_TO, 1) : today), type);
+const amount = (x) => x.ball ? `${x.n} throws, ${x.ball.replace(/ g$/, '').replace(', ', ' and ')} g, ${x.most}` : x.sub || (x.tiles || []).map(([v, k]) => k === 'Effort' ? `effort ${v}` : k === 'Feet' ? (/\d/.test(v) ? `${v} ft` : v.toLowerCase()) : `${v} ${k.toLowerCase()}`).join(', ') || 'Your normal distance';
 const goalFor = (list) => list.reduce((s, x) => s + (x.n || 0), 0);
 const penGoal = (day) => L.dose(D, day, L.plan(D, day, today)).pitches || D.penGoal;
 const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
@@ -188,6 +192,18 @@ const views = {
     <div class="${S.i ? 'nextback' : ''}">${S.i ? btn('sessBack', 'Back') : ''}${btn('sessNext', nx ? 'Next: ' + (nx.stage === x.stage ? nx.name : nx.stage) : S.type === 'start' ? 'Log the game' : 'Finish and log it', x.pen ? '' : 'main')}</div>
     ${nx ? btn('sessSkip', 'Skip this one', 'link') : ''}`;
   },
+  /* Every kind of day's routine, to read through any time. */
+  plans() {
+    const kinds = ['light', 'medium', 'longtoss', 'bullpen', 'start', ...['tryout', 'sim'].filter(nextOf)], t = F.type ??= kinds.find((k) => nextOf(k) === today) || kinds[0], day = nextOf(t), list = routineOf(t);
+    return `${bar(btn('home', 'Back', 'link'), '<h1>Routines</h1>', '')}
+    <div class="g3" role="group" aria-label="Kind of day">${kinds.map((k) => btn('planKind', L.TYPES[k].name, k === t ? 'on' : '', `data-v="${k}" aria-pressed="${k === t}"`)).join('')}</div>
+    <p class="mute small mid">${day ? `${day === today ? 'Planned for today' : `Next one: ${wk(day)}, ${mdy(day)}`}. The numbers are for that day.` : 'None planned right now.'}</p>
+    ${Drills.stages(list).map((s) => `<section class="stack" style="gap:8px"><div class="row"><h2 class="acc">${s.name}</h2>${t === 'start' && Drills.CLOCK[s.name] ? `<span class="mute small">${Drills.CLOCK[s.name]} min before</span>` : ''}</div><div class="items">${list.slice(s.from, s.from + s.n).map((x, i) => btn('planDrill', `<b>${x.name}</b><span class="mute small">${amount(x)}</span>`, 'item slim', `data-v="${s.from + i}"`)).join('')}</div></section>`).join('')}`;
+  },
+  planDrill() {
+    const x = routineOf(F.type)[F.i];
+    return `${bar(btn('planBack', 'Back', 'link'), `<b>${x.stage}</b>`, '')}<div class="stack tight mid"><b class="acc small">${x.label}</b><h1>${x.name}</h1><p class="mute">${amount(x)}</p>${x.note ? `<p class="mute small">${x.note}</p>` : ''}</div>${guide(x.id, x.name)}`;
+  },
   cue() {
     const g = F.g ??= cue(F.key);
     return `${form('Cues', 'cueBack')}<p class="mute mid">${esc(F.name)}</p>${[['do', 'What to do'], ['feel', 'Feel you want'], ['watch', 'Watch out for']].map(([k, t]) => `<label class="note">${t}<textarea data-g="${k}" maxlength="300">${esc(g[k])}</textarea></label>`).join('')}${btn('cueSave', 'Save cues', 'main')}${D.cues[F.key] ? btn('cueReset', 'Go back to the original', 'link') : ''}`;
@@ -242,11 +258,29 @@ const views = {
     ${weighCard()}
     <div class="hero"><div class="big wrap ${W && W.name.length > 9 ? 'long' : ''}">${W ? esc(W.name) : 'Rest'}</div><p class="lead">${W ? W.mine ? 'My routine, ' + plural(L.listFor(D, type, today).length, 'exercise') : W.level + ' day of the week' : game ? 'Game day' : before ? 'Day before your start' : 'No lifting today'}</p><p class="small">Why: ${W ? why : game || before ? 'you want fresh legs on the mound.' : "you get stronger while you recover. Rest days don't break your streak."}</p>${D.work ? btn('open', 'Continue workout', '', 'data-v="workout"') : done ? '<b>Done for today</b>' : W ? btn('startLift', 'Start workout', '', `data-v="${type}"`) : ''}</div>
     ${done || D.work || !L.canLift(D, today) ? '' : `<div class="card two"><div class="row"><span>${W ? 'Want a different routine?' : 'Want to lift anyway?'}</span>${pickDay(today)}</div>${W && movePick(today) ? `<div class="row"><span>Can't lift today? Move it and keep your streak.</span>${movePick(today)}</div>` : ''}</div>`}
+    ${btn('lplans', 'See every workout')}
     <div class="card stack"><h2>Muscles worked</h2><div class="g3" role="group" aria-label="Workout">${L.choices(D).map(([v, t]) => btn('body', esc(t), v === show ? 'on' : '', `data-v="${esc(v)}" aria-pressed="${v === show}"`)).join('')}</div>${Body.draw(Z, esc(zoneText(Z)))}<p class="mute small mid">${zoneText(Z)}</p>${D.work ? '' : btn('openMoves', 'Change exercises', '', `data-v="${show}"`)}</div>
     <div class="stack"><div class="row"><h2>My routines</h2><span class="mute small">${D.routines.length} of ${L.MAX_ROUTINES}</span></div>${D.routines.length ? `<div class="items">${D.routines.map((x) => btn('openRoutine', `<span><b>${esc(x.name)}</b><br><span class="mute small">${x.list.length ? plural(x.list.length, 'exercise') : 'Empty. Add an exercise to use it.'}</span></span>${PIC.more}`, 'item', `data-v="${esc(x.id)}"`)).join('')}</div>` : '<p class="mute small">Build your own workouts, then pick them with Change on any day.</p>'}${D.routines.length < L.MAX_ROUTINES ? btn('newRoutine', 'New routine') : ''}</div>
     <div class="g2">${btn('open', 'Trends', '', 'data-v="ltrends"')}${btn('open', 'History', '', 'data-v="lhistory"')}</div>
     <div><h2 style="padding-bottom:8px">Next 6 days</h2>${days.map((k) => { const t = L.liftPlan(D, k), s = D.starts.includes(k); return `<div class="day"><span>${wk(k)}</span><span class="${s ? 'acc' : t === 'off' ? 'mute' : ''}">${s ? 'Start' : t === 'off' ? 'Rest' : esc(L.workout(D, t).name)}${t !== 'off' ? ` <span class="mute small reg">${L.workout(D, t).level}</span>` : ''}</span>${t === 'off' ? '' : movePick(k)}${pickDay(k)}</div>`; }).join('')}</div>
     ${D.work || (!done && L.canLift(D, today)) ? '' : `<div class="stack"><h2>Do a different workout today</h2><div class="g3">${L.choices(D).map(([k, t]) => btn('startLift', esc(t), '', `data-v="${esc(k)}"`)).join('')}</div></div>`}`;
+  },
+  /* Every workout, to read through any time. */
+  lplans() {
+    const all = L.choices(D), days = [...Array(14)].map((_, n) => L.add(today, n)), next = (k) => days.find((x) => L.liftPlan(D, x) === k && !(x === today && L.liftDone(D, x)));
+    const t = F.type ??= (all.map(([k]) => [k, next(k)]).filter((x) => x[1]).sort((a, b) => a[1] < b[1] ? -1 : 1)[0] || all[0])[0], day = next(t), list = L.planOf(D, t), Z = zonesOf(list);
+    const part = (name, l) => l.length ? `<section class="stack" style="gap:8px"><h2 class="acc">${name}</h2><div class="items">${l.map((x) => btn('liftMove', `<b>${esc(x.name)}</b><span class="mute small">${doseOf(x)}</span>`, 'item slim', `data-v="${esc(x.name)}"`)).join('')}</div></section>` : '';
+    return `${bar(btn('home', 'Back', 'link'), '<h1>Workouts</h1>', '')}
+    <div class="g3" role="group" aria-label="Workout">${all.map(([k, n]) => btn('planKind', esc(n), k === t ? 'on' : '', `data-v="${esc(k)}" aria-pressed="${k === t}"`)).join('')}</div>
+    <p class="mute small mid">${day ? day === today ? 'Planned for today.' : `Next one: ${wk(day)}, ${mdy(day)}.` : 'Not planned in the next 2 weeks.'}</p>
+    ${part('Explosive', list.filter((x) => x.boom))}${part('Strength', list.filter((x) => !x.boom))}
+    <div class="card">${Body.draw(Z, esc(zoneText(Z)))}<p class="mute small mid" style="margin-top:8px">${zoneText(Z)}</p></div>
+    ${D.work ? '' : btn('openMoves', 'Change exercises', '', `data-v="${esc(t)}"`)}`;
+  },
+  liftMove() {
+    const x = L.planOf(D, F.type).find((y) => y.name === F.name), m = moveOf(x.name), old = L.lastSets(D, x.name);
+    return `${bar(btn('planBack', 'Back', 'link'), `<b>${x.boom ? 'Explosive' : 'Strength'}</b>`, '')}<div class="stack tight mid"><h1 class="wrap">${esc(x.full || x.name)}</h1><p class="mute">${doseOf(x)}</p></div>
+    <div class="card stack mid">${mini(m.m)}<p class="mute small">${zoneText(m.m)}</p></div>${old.length ? `<div class="card stack tight mid"><b>Last time</b><span class="mute">${old.map((o) => `<span style="white-space:nowrap">${o.w} lb x ${o.r}</span>`).join(', ')}</span></div>` : ''}${guide(x.name, x.name)}`;
   },
   workout() {
     const K = D.work; if (!K) return views.lift();
@@ -307,6 +341,7 @@ const views = {
     <div class="stack"><div class="row"><h2>${type === 'start' ? 'Your warmup clock' : "Today's session"}</h2>${type === 'start' ? '' : `<select data-change="${today}" aria-label="Change today"><option value="">Change</option>${L.PICKABLE.map((p) => `<option value="${p}">${L.TYPES[p].name}</option>`).join('')}<option value="reset">Back to plan</option></select>`}</div>
     <div class="card" style="padding:8px 16px">${Drills.stages(plan).filter((s) => type !== 'start' || s.name !== 'After the game').map((s) => `<div class="stage"><span>${s.name}</span><span class="mute">${type === 'start' && time ? clockText(minus(time, Drills.CLOCK[s.name])) : type === 'start' ? Drills.CLOCK[s.name] + ' min before' : count(s)}</span></div>`).join('')}</div>
     ${type === 'start' ? btn('open', 'Log the game', '', 'data-v="game"') : type === 'bullpen' ? btn('open', D.draft ? 'Continue bullpen chart' : 'Just chart my bullpen', '', 'data-v="pen"') : btn('open', 'Just log my throwing', '', 'data-v="log"')}</div>`}
+    ${btn('plans', 'See every routine')}
     <div class="g3">${[['log', 'Throwing'], ['pen', 'Bullpen'], ['game', 'Game'], ['arm', 'Arm check'], ['trends', 'Trends'], ['history', 'History']].map(([v, t]) => btn('open', t, '', `data-v="${v}"`)).join('')}</div>
     <div><div class="row"><h2>Next 6 days</h2>${btn('open', 'Add a start', 'link', 'data-v="start"')}</div>
     ${D.shutdown ? '<p class="mute small" style="padding-bottom:10px">Shutdown is on, so the plan is light throwing only. Turn it off in Settings once you\'ve built back up.</p>' : ''}
@@ -478,6 +513,10 @@ const acts = {
   rampOk: () => { D.rampNew = false; save(); draw(); },
   rampClash: (v) => { L.removeStart(D, v); L.rampStart(D, today); save(); draw(); toast('Start removed'); },
   /* Your own wording for a drill or exercise */
+  plans: () => go('plans'), planKind: (v) => { F.type = v; draw(); },
+  planDrill: (v) => { const was = { F, y: scrollY }; go('planDrill', { type: F.type, i: +v, was }); },
+  lplans: () => go('lplans'), liftMove: (v) => { const was = { view: 'lplans', F, y: scrollY }; go('liftMove', { type: F.type, name: v, was }); },
+  planBack: () => { const w = F.was; go(w.view || 'plans', w.F); scrollTo(0, w.y); },
   cue: (v, b) => { const was = { view, F, y: scrollY }; go('cue', { key: v, name: b.dataset.name, was }); },
   cueBack: () => { const w = F.was; go(w.view, w.F); scrollTo(0, w.y); },
   cueSave: () => { D.cues[F.key] = { do: F.g.do.trim(), feel: F.g.feel.trim(), watch: F.g.watch.trim() }; if (save()) toast('Cues saved'); acts.cueBack(); },
