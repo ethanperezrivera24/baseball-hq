@@ -26,6 +26,8 @@ Copy the new files over the old ones, commit and push. The logs on the phone are
 
 ## Files
 - `logic.js`: the throwing plan, rest rules, workouts and streak
+- `drills.js`: the guided throwing session, every drill and its cues
+- `moves.js`: every exercise, its muscles, cues and backups
 - `body.js`: the muscle picture. Its shapes are from react-native-body-highlighter (MIT license, included in the file)
 - `app.js`: the screens
 - `style.css`: the look. The background and each tab's color are set at the top

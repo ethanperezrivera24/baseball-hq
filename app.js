@@ -22,7 +22,7 @@ function save() {
 let timer;
 function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add('show'); clearTimeout(timer); timer = setTimeout(() => el.classList.remove('show'), 2600); }
 const homeView = () => tab === 'lift' ? 'lift' : 'today';
-function go(v, f = {}) { view = v; F = f; draw(); scrollTo(0, 0); }
+function go(v, f = {}) { view = v; F = f; if (v === 'session') stayAwake(); else { stopTimer(); letSleep(); } draw(); scrollTo(0, 0); }
 const btn = (act, text, cls = '', data = '') => `<button class="${cls}" data-act="${act}" ${data}>${text}</button>`;
 const svg = (d) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 const PIC = {
@@ -88,24 +88,129 @@ function byWeek(list) {
 }
 const soon = (title, text) => `<div class="soon mid"><span class="acc">${svg(ICON[tab])}</span><h1>${title}</h1><p class="mute">Not built yet. ${text}</p></div>`;
 
+/* ---------- Drill guides, shared by throwing and lifting ---------- */
+const moveOf = (n) => Moves.ALL[n] || D.mine[n] || { name: n, m: [], alt: [] };
+const cue = (key) => { const own = D.cues[key], base = Drills.ALL[key] ? Drills.guide(key) : Moves.ALL[key] || {}; return { do: own?.do ?? base.do ?? '', feel: own?.feel ?? base.feel ?? '', watch: own?.watch ?? base.watch ?? '' }; };
+const guide = (key, name) => {
+  const g = cue(key), parts = [['What to do', g.do], ['Feel you want', g.feel], ['Watch out for', g.watch]].filter((x) => x[1]);
+  return `${parts.length ? `<div class="card guide">${parts.map(([t, x]) => `<div><b>${t}</b>${esc(x)}</div>`).join('')}</div>` : ''}
+  <div class="${/^W\d$/.test(key) ? 'solo' : 'g2'}"><a class="btn" target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=${encodeURIComponent(name + (Drills.ALL[key] ? ' baseball pitcher drill' : ' exercise form'))}">Watch it</a>${btn('cue', parts.length ? 'Edit cues' : 'Add your cues', '', `data-v="${esc(key)}" data-name="${esc(name)}"`)}</div>`;
+};
+const zonesOf = (list) => [...new Set(list.flatMap((x) => moveOf(x.name).m))];
+const zoneText = (z) => { const t = Moves.join(Moves.say(z)); return t ? t[0].toUpperCase() + t.slice(1) : 'No muscles picked'; };
+const mini = (z) => `<div class="mini">${Body.draw(z, esc(zoneText(z)), false)}</div>`;
+const scope = () => seg('scope', [['today', 'Just today'], ['always', 'From now on']], F.scope ??= 'today', 'Use it');
+const dosePick = () => `<div class="g2">${[['sets', 'Sets', 1], ['reps', 'Reps', 1]].map(([k, t, by]) => `<div class="card stack tight mid" style="padding:12px 8px"><b class="small">${t}</b><div class="row" style="gap:4px;justify-content:center">${btn('step', '−', '', `data-k="${k}" data-v="-${by}" aria-label="Less ${t}"`)}<input class="box" style="width:52px" data-n="${k}" inputmode="numeric" maxlength="3" aria-label="${t}" value="${esc(F[k])}">${btn('step', '+', '', `data-k="${k}" data-v="${by}" aria-label="More ${t}"`)}</div></div>`).join('')}</div>${err('sets')}`;
+const doseOf = (x) => `${x.sets} ${x.sets === 1 ? 'set' : 'sets'} of ${x.reps}${x.each ? ' each side' : ''}`;
+
+/* ---------- The guided throwing session ---------- */
+let K = null, tick = null, sound = null; // K is the timer that's running
+const clockText = (k) => { const [h, m] = k.split(':').map(Number); return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
+const minus = (time, n) => { const [h, m] = time.split(':').map(Number), t = (h * 60 + m - n + 1440) % 1440; return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
+const twoAfter = (day) => D.starts.includes(L.add(day, -2));
+const stepsFor = (day, type) => Drills.steps(type, L.dose(D, day, type), L.inRamp(D, day), twoAfter(day) && type !== 'start');
+const goalFor = (list) => list.reduce((s, x) => s + (x.n || 0), 0);
+const penGoal = (day) => L.dose(D, day, L.plan(D, day, today)).pitches || D.penGoal;
+const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+const beep = (hz) => { try { const o = sound.createOscillator(), g = sound.createGain(); o.frequency.value = hz; g.gain.value = .15; o.connect(g); g.connect(sound.destination); o.start(); o.stop(sound.currentTime + .25); } catch (e) {} };
+function timerFor(x) {
+  if (!x.hold) return null;
+  if (K && K.id === x.id) return K;
+  stopTimer(); const parts = [];
+  for (let n = 0; n < x.sets; n++) for (let s = 0; s < x.sides; s++) { if (parts.length) parts.push({ name: 'Switch sides', s: 5, gap: true }); parts.push({ name: x.sides > 1 ? (s ? 'Left side' : 'Right side') : x.name, s: x.hold }); }
+  return K = { id: x.id, parts, at: 0, left: x.hold, end: 0, on: false };
+}
+function stopTimer() { clearInterval(tick); tick = null; K = null; }
+function runTimer() {
+  clearInterval(tick); tick = setInterval(() => {
+    if (!K || !K.on) return;
+    let left = Math.ceil((K.end - Date.now()) / 1000);
+    while (left <= 0 && K.on) {
+      if (K.at === K.parts.length - 1) { K.on = false; K.done = true; K.left = 0; beep(880); clearInterval(tick); return view === 'session' && draw(); }
+      K.at++; K.end += K.parts[K.at].s * 1000; left = Math.ceil((K.end - Date.now()) / 1000); beep(K.parts[K.at].gap ? 660 : 520);
+      if (view === 'session') draw();
+    }
+    K.left = left; const el = $('#clock'); if (el) el.textContent = mmss(left);
+  }, 200);
+}
+let awake = null;
+const stayAwake = async () => { try { if (view === 'session' && navigator.wakeLock && !document.hidden) awake ??= await navigator.wakeLock.request('screen'); } catch (e) {} };
+const letSleep = () => { if (awake) awake.release().catch(() => {}); awake = null; };
+
+const doseNote = (k, t) => { const q = L.dose(D, k, t); return L.inRamp(D, k) && q.throws ? ` <span class="mute small reg">${q.pitches ? (q.pitchText || String(q.pitches)).replace(' to ', '-') + ' pitches' : q.throws + ' throws'}</span>` : ''; };
 const views = {
+  session() {
+    const S = D.sess; if (!S) return views.today();
+    const list = stepsFor(S.day, S.type), x = list[S.i = Math.min(S.i, list.length - 1)], st = Drills.stages(list), at = st.findIndex((s) => S.i >= s.from && S.i < s.from + s.n), s = st[at], nx = list[S.i + 1], goal = goalFor(list);
+    const t = timerFor(x), time = S.type === 'start' && D.gameTime[S.day], next = st[at + 1], part = t && t.parts[t.at];
+    const by = time && next && Drills.CLOCK[next.name] ? `<p class="mute small mid">Finish this part by <b class="acc">${clockText(minus(time, Drills.CLOCK[next.name]))}</b></p>` : '';
+    const counts = x.n && x.stage === 'Plyo balls';
+    return `${bar(btn('leaveSess', 'Close', 'link'), `<b>${s.name}${s.n > 1 ? `, ${S.i - s.from + 1} of ${s.n}` : ''}</b>`, next ? btn('skipStage', 'Skip all', 'link') : '')}
+    <div class="dots" aria-hidden="true">${st.map((_, i) => `<i class="${i === at ? 'now' : i < at ? 'done' : ''}"></i>`).join('')}</div>${by}
+    <div class="stack tight mid"><b class="acc small">${x.label}</b><h1>${x.name}</h1><p class="mute">${counts ? (goal > x.n && L.inRamp(D, S.day) && S.type !== 'start' ? `Counts toward your ${goal} throws` : 'Easy throws into the wall') : x.sub || x.note || ''}</p></div>
+    ${t ? `<div class="stack mid"><b class="${part.gap ? 'acc' : 'mute'}" id="part">${t.done ? 'Done' : t.parts.length > 1 ? part.name : '&nbsp;'}</b><div class="timer" id="clock" role="timer">${mmss(t.left)}</div>${t.done ? btn('timerAgain', 'Do it again') : btn('timer', t.on ? 'Pause' : t.at || t.left < part.s ? 'Keep going' : x.sides > 1 ? 'Start right side' : 'Start', t.on ? '' : 'main')}</div>` : ''}
+    ${x.ball ? `<div class="dose"><div><strong>${x.ball} g</strong><span>${x.ball.includes(',') ? 'Balls, 5 throws each' : 'Ball'}</span></div><div><strong>${x.n}</strong><span>Throws</span></div></div>`.replace(' g g', ' g') + `<div class="card stack"><div class="row"><h2>Intensity</h2><b class="acc" style="font-size:24px">${x.most}</b></div><div class="meter"><i style="width:${x.pct}%"></i></div><p class="mute small">Go easier than you think. Your elbow takes more stress than it feels like.</p></div>` : ''}
+    ${x.tiles && x.tiles.length ? `<div class="dose">${x.tiles.map(([v, k]) => `<div><strong class="${String(v).length > 8 ? 'sm' : ''}">${v}</strong><span>${k}</span></div>`).join('')}</div>` : ''}
+    ${x.pen ? btn('open', D.draft ? 'Continue pitch chart' : 'Open pitch chart', 'main', 'data-v="pen"') : ''}
+    ${guide(x.id, x.name)}
+    ${x.label === 'Throwing' ? `<div class="card row"><label for="so"><b>Total so far</b><br><span class="mute small">${goal && L.inRamp(D, S.day) && S.type !== 'start' ? `Goal: ${goal}, with plyos` : 'Plyos count too'}</span></label><div class="row" style="gap:6px">${btn('sessStep', '−', 'step', 'data-v="-1" aria-label="One less"')}<input class="box" style="width:60px" id="so" data-so inputmode="numeric" maxlength="3" value="${S.n}">${btn('sessStep', '+', 'step', 'data-v="1" aria-label="One more"')}</div></div>` : ''}
+    <div class="${S.i ? 'nextback' : ''}">${S.i ? btn('sessBack', 'Back') : ''}${btn('sessNext', nx ? 'Next: ' + (nx.stage === x.stage ? nx.name : nx.stage) : S.type === 'start' ? 'Log the game' : 'Finish and log it', x.pen ? '' : 'main')}</div>
+    ${nx ? btn('sessSkip', 'Skip this one', 'link') : ''}`;
+  },
+  cue() {
+    const g = F.g ??= cue(F.key);
+    return `${form('Cues', 'cueBack')}<p class="mute mid">${esc(F.name)}</p>${[['do', 'What to do'], ['feel', 'Feel you want'], ['watch', 'Watch out for']].map(([k, t]) => `<label class="note">${t}<textarea data-g="${k}" maxlength="300">${esc(g[k])}</textarea></label>`).join('')}${btn('cueSave', 'Save cues', 'main')}${D.cues[F.key] ? btn('cueReset', 'Go back to the original', 'link') : ''}`;
+  },
+  /* The exercises in one workout: swap, remove, add. */
+  moves() {
+    const list = L.listFor(D, F.type, today), always = (F.scope ??= 'today') === 'always', show = always ? L.planOf(D, F.type) : list;
+    return `${page(L.WORKOUTS[F.type].name)}${scope()}<p class="mute small mid">${always ? 'Changes here stick for every ' + L.WORKOUTS[F.type].name.toLowerCase() + ' workout.' : 'Changes here are only for today.'}</p>
+    <div class="items">${show.map((x) => `<div class="mv"><span><b>${esc(x.name)}</b><br><span class="mute small">${doseOf(x)}</span></span><span class="row" style="gap:6px">${btn('swap', 'Swap', '', `data-v="${esc(x.name)}" aria-label="Swap ${esc(x.name)}"`)}${btn('dropMove', PIC.trash, 'ico', `data-v="${esc(x.name)}" aria-label="Remove ${esc(x.name)}"`)}</span></div>`).join('')}</div>${err('drop')}
+    ${btn('addMove', 'Add an exercise', 'main')}
+    <div class="card">${Body.draw(zonesOf(show), esc(zoneText(zonesOf(show))))}<p class="mute small mid" style="margin-top:8px">${zoneText(zonesOf(show))}</p></div>
+    ${D.plans[F.type] || (D.once && D.once.day === today && D.once.type === F.type) ? btn('resetMoves', 'Go back to the original list', 'link') : ''}`;
+  },
+  /* Swapping one exercise for another, or adding one. */
+  swap() {
+    const have = (D.work ? D.work.list : L.listFor(D, F.type, today)).map((x) => x.name), from = F.from && moveOf(F.from), to = F.to && moveOf(F.to);
+    const picks = from ? [...new Set([...from.alt, ...(F.to ? [F.to] : [])])].filter((n) => !have.includes(n) || n === F.to) : [];
+    const lost = from && to ? from.m.filter((z) => !to.m.includes(z)) : [], both = from && to ? from.m.filter((z) => to.m.includes(z)) : [], more = from && to ? to.m.filter((z) => !from.m.includes(z)) : [];
+    const words = !to ? '' : !from ? zoneText(to.m) : !lost.length && !more.length ? 'Works the same muscles.' : `${esc(to.name)} works your ${Moves.join(Moves.say(to.m)) || 'own picks'}${lost.length ? `, but not your ${Moves.join(Moves.say(lost), 'or')}` : ''}.`;
+    return `${form(from ? 'Swap' : 'Add', 'moveBack')}
+    ${from ? `<div class="stack"><h2>Same job as ${esc(from.name)}</h2><div class="g2">${picks.map((n) => btn('pickMove', esc(n), n === F.to ? 'on' : '', `data-v="${esc(n)}" aria-pressed="${n === F.to}"`)).join('')}${btn('ownMove', 'Add my own')}</div>${btn('every', 'See every exercise')}</div>` : ''}
+    ${to ? `<div class="card">${from ? `<div class="g2 mid"><div>${mini(from.m)}<p class="mute small">${esc(from.name)}</p></div><div>${mini(to.m)}<p class="small"><b>${esc(to.name)}</b></p></div></div>` : `<div class="stack mid"><h2>${esc(to.name)}</h2>${mini(to.m)}</div>`}</div><p class="mute small mid">${words}</p>
+    ${guide(to.name, to.name)}${dosePick()}<div class="stack"><h2>Use it</h2>${scope()}</div>${btn('useMove', (from ? 'Swap to ' : 'Add ') + esc(to.name), 'main')}${D.mine[to.name] ? trash('dropMine', 'Delete this from my exercises') : ''}` : ''}`;
+  },
+  every() {
+    const have = (D.work ? D.work.list : L.listFor(D, F.type, today)).map((x) => x.name), mine = Object.keys(D.mine), all = [...(mine.length ? [['Mine', mine]] : []), ...Object.entries(Moves.GROUPS).map(([g, t]) => [t, Object.values(Moves.ALL).filter((x) => x.group === g).map((x) => x.name)])];
+    return `${form(F.from ? 'Swap' : 'Add', F.from ? 'everyBack' : 'moveBack')}${btn('ownMove', 'Add my own')}
+    ${all.map(([t, l]) => [t, l.filter((n) => !have.includes(n))]).filter((x) => x[1].length).map(([t, l]) => `<div class="stack"><h2>${t}</h2><div class="g2">${l.map((n) => btn('pickMove', esc(n), '', `data-v="${esc(n)}"`)).join('')}</div></div>`).join('')}`;
+  },
+  own() {
+    F.m ??= [];
+    return `${form('My exercise', F.from ? 'everyBack' : 'every')}<label class="field">Name<input data-n="name" class="${bad('name')}" maxlength="32" placeholder="Hip thrust" value="${esc(F.name ?? '')}"></label>${err('name')}
+    <div class="stack"><h2>What does it work?</h2><div class="g3">${Object.entries(Moves.ZONES).map(([z, t]) => btn('zone', t, F.m.includes(z) ? 'on' : '', `data-v="${z}" aria-pressed="${F.m.includes(z)}"`)).join('')}</div>${err('m')}</div>
+    <div class="card">${Body.draw(F.m, esc(zoneText(F.m)))}</div>
+    <div class="card"><label class="set" style="padding:0;min-height:44px"><span><b>Track weight</b></span><input class="switch" type="checkbox" role="switch" aria-label="Track weight" data-track ${F.track === false ? '' : 'checked'}></label></div>
+    ${dosePick()}${scope()}${btn('saveOwn', 'Save and use it', 'main')}`;
+  },
   lift() {
     const type = L.liftPlan(D, today), W = L.WORKOUTS[type], done = L.liftDone(D, today), n = L.liftStreak(D, today), game = D.starts.includes(today), before = D.starts.includes(L.add(today, 1)), after = D.starts.includes(L.add(today, -1));
     const why = { lower: after ? 'you started yesterday, so your legs get the most time to recover before the next one.' : 'legs and hips are where a lot of your velocity comes from.', upper: 'a strong back and shoulders help slow your arm down after release.', full: "it keeps you strong without making you sore." }[type];
     const days = [1, 2, 3, 4, 5, 6].map((x) => L.add(today, x));
-    const show = F.body || (W ? type : days.map((k) => L.liftPlan(D, k)).find((t) => t !== 'off') || 'lower');
+    const show = F.body || (W ? type : days.map((k) => L.liftPlan(D, k)).find((t) => t !== 'off') || 'lower'), Z = zonesOf(D.work && D.work.type === show ? D.work.list : L.listFor(D, show, today));
     return `<div class="row"><h2>${L.date(today).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</h2><span class="row" style="gap:6px">${flame(n, true, F.grew)}<b>${n} in a row</b>${gear()}</span></div>
     ${weighCard()}
     <div class="hero"><div class="big">${W ? W.name : 'Rest'}</div><p class="lead">${W ? W.level + ' day of the week' : game ? 'Game day' : before ? 'Day before your start' : 'No lifting today'}</p><p class="small">Why: ${W ? why : game || before ? 'you want fresh legs on the mound.' : "you get stronger while you recover. Rest days don't break your streak."}</p>${D.work ? btn('open', 'Continue workout', '', 'data-v="workout"') : done ? '<b>Done for today</b>' : W ? btn('startLift', 'Start workout', '', `data-v="${type}"`) : ''}</div>
     ${W && !done && !D.work ? `<div class="card row"><span>Can't lift today? Move it and keep your streak.</span>${movePick(today)}</div>` : ''}
-    <div class="card stack"><h2>Muscles worked</h2>${seg('body', Object.entries(L.WORKOUTS).map(([k, w]) => [k, w.name]), show, 'Workout')}${Body.draw(show)}<p class="mute small mid">${Body.SAY[show]}</p></div>
+    <div class="card stack"><h2>Muscles worked</h2>${seg('body', Object.entries(L.WORKOUTS).map(([k, w]) => [k, w.name]), show, 'Workout')}${Body.draw(Z, esc(zoneText(Z)))}<p class="mute small mid">${zoneText(Z)}</p>${D.work && D.work.type === show ? '' : btn('openMoves', 'Change exercises', '', `data-v="${show}"`)}</div>
     <div class="g2">${btn('open', 'Trends', '', 'data-v="ltrends"')}${btn('open', 'History', '', 'data-v="lhistory"')}</div>
     <div><h2 style="padding-bottom:8px">Next 6 days</h2>${days.map((k) => { const t = L.liftPlan(D, k), s = D.starts.includes(k); return `<div class="day"><span>${wk(k)}</span><span class="${s ? 'acc' : t === 'off' ? 'mute' : ''}">${s ? 'Start' : t === 'off' ? 'Rest' : L.WORKOUTS[t].name}${t !== 'off' ? ` <span class="mute small reg">${L.WORKOUTS[t].level}</span>` : ''}</span>${t === 'off' ? '' : movePick(k)}</div>`; }).join('')}</div>
     ${D.work ? '' : `<div class="stack"><h2>Do a different workout today</h2><div class="g3">${Object.entries(L.WORKOUTS).map(([k, w]) => btn('startLift', w.name, '', `data-v="${k}"`)).join('')}</div></div>`}`;
   },
   workout() {
     const K = D.work; if (!K) return views.lift();
-    const list = L.WORKOUTS[K.type].list, x = list[K.i], weighted = !x.boom && !x.body, sets = K.sets[x.name] ??= [], old = L.lastSets(D, x.name), nx = list[K.i + 1];
+    const list = K.list, x = list[K.i], weighted = !x.boom && !x.body, sets = K.sets[x.name] ??= [], old = L.lastSets(D, x.name), nx = list[K.i + 1];
     const rows = [...Array(x.sets)].map((_, i) => {
       const s = sets[i] ??= {}, g = ghost(x, i);
       return `<div class="lift ${weighted ? '' : 'nw'}"><b>${i + 1}</b>${weighted ? `<input class="${bad('w' + i)}" data-set="${i}" data-f="w" inputmode="decimal" maxlength="5" aria-label="Set ${i + 1} weight in pounds" placeholder="${g ?? 'lb'}" value="${esc(s.w)}">` : ''}<input class="${bad('r' + i)}" data-set="${i}" data-f="r" inputmode="numeric" maxlength="3" aria-label="Set ${i + 1} reps" placeholder="${x.reps}" value="${esc(s.r)}">${btn('check', `<span>${PIC.check}</span>`, 'ck' + (F.pop === i ? ' pop' : ''), `data-v="${i}" aria-pressed="${!!s.done}" aria-label="Set ${i + 1} done"`)}</div>${err('w' + i)}${err('r' + i)}`;
@@ -113,10 +218,13 @@ const views = {
     const first = weighted && !old.length && !sets.some((s) => s.done);
     return `${bar(btn('leaveLift', 'Close', 'link'), `<b>${L.WORKOUTS[K.type].name}, ${K.i + 1} of ${list.length}</b>`, btn('finishLift', 'Finish', 'link'))}
     <div class="dots" aria-hidden="true">${list.map((l, i) => `<i class="${i === K.i ? 'now' : (K.sets[l.name] || []).filter((s) => s.done).length >= l.sets ? 'done' : ''}"></i>`).join('')}</div>
-    <div class="stack tight"><b class="acc small">${x.boom ? 'Explosive' : 'Strength'}</b><h1>${x.full || x.name}</h1><p class="mute">${x.sets} sets of ${x.reps}${x.each ? ' each side' : ''}</p></div>
+    <div class="row"><div class="stack tight" style="flex:1;min-width:0"><b class="acc small">${x.boom ? 'Explosive' : 'Strength'}</b><h1 class="wrap">${esc(x.full || x.name)}</h1><p class="mute">${doseOf(x)}</p></div><div style="width:138px;flex-shrink:0">${mini(moveOf(x.name).m)}</div></div>
+    ${btn('swap', 'Taken? Swap it', '', `data-v="${esc(x.name)}"`)}
     <div class="stack" style="gap:8px"><div class="lift mute small ${weighted ? '' : 'nw'}"><span>Set</span>${weighted ? '<span>Weight</span>' : ''}<span>Reps</span><span>Done</span></div>${rows}</div>${err('sets')}
     <p class="mute small">${x.boom ? 'Go all out on every rep and rest fully between sets. Stop if you start slowing down.' : first ? 'First time doing this one. Pick a weight you can control for every rep.' : weighted ? 'Grey numbers are your last weight. Tap the circle to use them, or type over them.' : ''}</p>
-    ${foot(`<div class="${K.i ? 'nextback' : ''}">${K.i ? btn('goLift', 'Back', '', 'data-v="-1"') : ''}${nx ? btn('goLift', 'Next: ' + nx.name, 'main', 'data-v="1"') : btn('finishLift', 'Finish workout', 'main')}</div>`)}`;
+    ${guide(x.name, x.name)}
+    ${foot(`<div class="${K.i ? 'nextback' : ''}">${K.i ? btn('goLift', 'Back', '', 'data-v="-1"') : ''}${nx ? btn('goLift', 'Next: ' + esc(nx.name), 'main', 'data-v="1"') : btn('finishLift', 'Finish workout', 'main')}</div>`)}
+    <div class="g2">${btn('addMove', 'Add an exercise')}${btn('dropMove', 'Remove this one', '', `data-v="${esc(x.name)}"`)}</div>${err('drop')}`;
   },
   ltrends() {
     const n = L.liftStreak(D, today), W = L.weekWeights(D).slice(-8), now = W[W.length - 1], P = W.length > 1 ? points(W.map((w) => w.avg), 350, 90, 9) : null;
@@ -124,9 +232,9 @@ const views = {
     <div class="card row" style="justify-content:flex-start;gap:16px;min-height:140px">${n ? `<span style="width:112px;display:flex;justify-content:center;flex-shrink:0">${flame(n)}</span>` : ''}<div><div class="big" style="font-size:56px">${n}</div><b>${n === 1 ? 'workout' : 'workouts'} in a row</b><br><span class="mute small">Move a workout and you keep it. Miss one and it resets.</span></div></div>
     <div class="stack"><div class="row"><div><h2>Body weight</h2><span class="mute small">${now ? 'Average for each week, in lb' : 'Weigh in each morning to start this'}</span></div>${now ? `<span class="big">${now.avg}</span>` : ''}</div>${P ? `<svg viewBox="0 0 350 110" role="img" aria-label="Weekly average weight from ${W[0].avg} to ${now.avg} pounds"><polyline points="${P.map((p) => p.join()).join(' ')}" fill="none" stroke="#fff" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${P[P.length - 1][0]}" cy="${P[P.length - 1][1]}" r="7" fill="#fff"/><text x="0" y="107" fill="#b4b4b8" font-size="13">Week of ${mdy(W[0].from)}</text><text x="350" y="107" fill="#b4b4b8" font-size="13" text-anchor="end">This week</text></svg>`.replace('This week', now.from === L.add(today, -((L.weekday(today) + 6) % 7)) ? 'This week' : 'Week of ' + mdy(now.from)) : ''}</div>
     <div class="stack"><div class="row"><div><h2>Strength</h2><span class="mute small">${F.pick ? D.liftPick.length + ' of 4 picked' + (D.liftPick.length === 4 ? '. Tap one to remove it.' : '') : 'Best set from each workout'}</span></div>${btn('pickLifts', F.pick ? 'Done' : 'Choose lifts')}</div>
-    ${F.pick ? `<div class="g2">${L.LIFT_NAMES.map((t) => btn('pickLift', t, D.liftPick.includes(t) ? 'on' : '', `data-v="${t}" aria-pressed="${D.liftPick.includes(t)}"`)).join('')}</div>${err('pick')}` : D.liftPick.map((t) => {
+    ${F.pick ? `<div class="g2">${L.liftNames(D).map((t) => btn('pickLift', esc(t), D.liftPick.includes(t) ? 'on' : '', `data-v="${esc(t)}" aria-pressed="${D.liftPick.includes(t)}"`)).join('')}</div>${err('pick')}` : D.liftPick.map((t) => {
       const h = L.liftHistory(D, t).slice(-12), a = h[0], b = h[h.length - 1], up = b ? Math.round((b.w - a.w) * 10) / 10 : 0;
-      return `<div class="card row"><div style="flex:1;min-width:0"><b>${t}</b><br><span class="mute small">${!b ? 'Not done yet' : h.length < 2 ? 'First one logged' : up > 0 ? 'Up ' + up + ' lb since ' + mdy(a.day) : up < 0 ? 'Down ' + -up + ' lb since ' + mdy(a.day) : 'Same as ' + mdy(a.day)}</span></div>${h.length > 1 ? `<svg viewBox="0 0 84 44" width="62" height="34" aria-hidden="true"><polyline points="${points(h.map((x) => x.w), 84, 44, 5).map((p) => p.join()).join(' ')}" fill="none" stroke="var(--accent)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></svg>` : ''}${b ? `<b style="white-space:nowrap">${b.w} lb x ${b.r}</b>` : ''}</div>`;
+      return `<div class="card row"><div style="flex:1;min-width:0"><b>${esc(t)}</b><br><span class="mute small">${!b ? 'Not done yet' : h.length < 2 ? 'First one logged' : up > 0 ? 'Up ' + up + ' lb since ' + mdy(a.day) : up < 0 ? 'Down ' + -up + ' lb since ' + mdy(a.day) : 'Same as ' + mdy(a.day)}</span></div>${h.length > 1 ? `<svg viewBox="0 0 84 44" width="62" height="34" aria-hidden="true"><polyline points="${points(h.map((x) => x.w), 84, 44, 5).map((p) => p.join()).join(' ')}" fill="none" stroke="var(--accent)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></svg>` : ''}${b ? `<b style="white-space:nowrap">${b.w} lb x ${b.r}</b>` : ''}</div>`;
     }).join('') || '<p class="mute">Choose up to 4 lifts to follow.</p>'}</div>`;
   },
   lhistory() {
@@ -141,26 +249,36 @@ const views = {
   today() {
     const type = L.plan(D, today), T = L.TYPES[type], done = L.threw(D, today), next = D.starts.find((s) => s >= today);
     const gap = next && L.between(today, next);
-    const short = type === 'bullpen' && next && gap <= 3;
+    const short = type === 'bullpen' && next && gap <= 3 && !L.inRamp(D, today), Q = L.dose(D, today, type), ramp = L.inRamp(D, today), S = D.sess, late = S && S.day !== today, on = S && !late, plan = type === 'off' ? [] : stepsFor(today, type), goal = goalFor(plan), time = D.gameTime[today], clash = D.rampNew && D.starts.find((s) => s >= today && s !== L.RAMP_TO && Math.abs(L.between(s, L.RAMP_TO)) <= 3);
     const days = [1, 2, 3, 4, 5, 6].map((n) => L.add(today, n));
-    const main = type === 'start' ? btn('open', 'Log the game', '', 'data-v="game"') : type === 'bullpen' ? btn('open', D.draft ? 'Continue bullpen' : 'Start bullpen', '', 'data-v="pen"') : type === 'off' ? '' : btn('open', 'Log throwing', '', 'data-v="log"');
+    const main = type === 'off' ? '' : btn('startSess', on ? 'Continue session' : type === 'start' ? 'Start warmup' : 'Start session');
+    const lead = type === 'start' ? (time ? `Begin warming up at ${clockText(minus(time, 55))}` : 'Add first pitch to set your clock') : ramp && Q.throws ? (Q.pitches ? `${Q.throws} warmup throws, then ${Q.pitchText || Q.pitches} pitches` : `${Q.throws} total throws, effort ${Q.effort}`) : type === 'bullpen' ? D.penGoal + ' pitches' + (short ? ', easy effort' : '') : T.detail;
+    const why = type === 'off' && ramp && today >= '2027-01-15' && today <= '2027-01-17' ? "it's your planned 3-day break from throwing, so your arm can catch up." : short ? 'it keeps your command sharp without leaving you tired for your start.' : T.why[0].toLowerCase() + T.why.slice(1);
+    const count = (s) => { const l = plan.slice(s.from, s.from + s.n); return s.name === 'Stretching' ? plural(s.n, 'drill') : s.name === 'Bands' ? plural(s.n, 'move') : s.name === 'Plyo balls' ? `${goalFor(l)} throws, ${l[0].most}` : s.name === 'Throwing' ? (goalFor(l) && ramp ? `${goalFor(l) - (Q.flat || 0)} throws${Q.flat ? `, ${Q.flat} pitches` : Q.pitches ? ', then pitches' : ''}` : plural(s.n, 'drill')) : l.map((x) => x.label).filter((x, i, a) => a.indexOf(x) === i).reverse().join(', ').replace('Hold', 'Stretch').toLowerCase().replace(/^./, (c) => c.toUpperCase()); };
     const stale = (D.logs.length + D.pens.length + D.games.length >= 5) && (!D.backedUp || L.between(D.backedUp, today) >= 14);
     return `<div class="row"><h2>${L.date(today).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</h2><span class="row">${next ? `<b class="acc">${gap === 0 ? 'Start today' : gap === 1 ? 'Start tomorrow' : 'Start in ' + gap + ' days'}</b>` : ''}${gear()}</span></div>
+    ${D.rampNew ? `<div class="card stack"><p><b>Your ramp-up is loaded</b> through your start on ${wk(L.RAMP_TO)}, ${mdy(L.RAMP_TO)}. Show it to your coach before the harder days.${clash ? ` You also have a start saved on ${mdy(clash)}.` : ''}</p>${clash ? btn('rampClash', `Remove the ${mdy(clash)} start`, '', `data-v="${clash}"`) : ''}${btn('rampOk', 'Got it')}</div>` : ''}
+    ${late ? `<div class="card stack"><span>You didn't finish ${wk(S.day)}'s session.</span><div class="g2">${btn('lateLog', 'Log it')}${btn('lateDrop', 'Discard it')}</div></div>` : ''}
     ${L.warnings(D, today).map((w, i) => `<div class="card warn"><p>${esc(w.text)}</p>${w.lighter && i === 0 ? btn('lighter', 'Make today light') : ''}</div>`).join('')}
     ${new Date().getHours() < 12 && !D.weights[today] ? weighCard() : ''}
     ${L.needsCheck(D, today) ? `<div class="card row"><span><b>Arm check</b><br><span class="mute small">How does it feel after yesterday?</span></span>${btn('open', 'Rate it', '', 'data-v="arm"')}</div>` : ''}
-    <div class="hero"><div class="big">${T.name}</div><p class="lead">${type === 'bullpen' ? D.penGoal + ' pitches' + (short ? ', easy effort' : '') : T.detail}</p><p class="small">Why: ${short ? 'it keeps your command sharp without leaving you tired for your start.' : T.why[0].toLowerCase() + T.why.slice(1)}</p>${done ? '<b>Logged for today</b>' : main}</div>
+    <div class="hero"><div class="big">${T.name}</div><p class="lead">${lead}</p><p class="small">${type === 'start' && Q.cap ? `${Q.cap} pitches at most. Stay loose and don't tire yourself out.` : Q.note ? Q.note + ' Why: ' + why : 'Why: ' + why}</p>${done && !on ? '<b>Logged for today</b>' : main}</div>
+    ${done || !plan.length ? '' : `${type === 'start' ? `<div class="card stack"><div class="row"><label for="fp"><b>First pitch</b></label><input class="box" style="width:156px;font-size:18px" id="fp" type="time" data-first value="${time || ''}"></div><p class="mute small">Pitching the bottom of the 1st? Add about 15 minutes.</p></div>` : ''}
+    <div class="stack"><div class="row"><h2>${type === 'start' ? 'Your warmup clock' : "Today's session"}</h2>${type === 'start' ? '' : `<select data-change="${today}" aria-label="Change today"><option value="">Change</option>${L.PICKABLE.map((p) => `<option value="${p}">${L.TYPES[p].name}</option>`).join('')}<option value="reset">Back to plan</option></select>`}</div>
+    <div class="card" style="padding:8px 16px">${Drills.stages(plan).filter((s) => type !== 'start' || s.name !== 'After the game').map((s) => `<div class="stage"><span>${s.name}</span><span class="mute">${type === 'start' && time ? clockText(minus(time, Drills.CLOCK[s.name])) : type === 'start' ? Drills.CLOCK[s.name] + ' min before' : count(s)}</span></div>`).join('')}</div>
+    ${type === 'start' ? btn('open', 'Log the game', '', 'data-v="game"') : type === 'bullpen' ? btn('open', D.draft ? 'Continue bullpen chart' : 'Just chart my bullpen', '', 'data-v="pen"') : btn('open', 'Just log my throwing', '', 'data-v="log"')}</div>`}
     <div class="g3">${[['log', 'Throwing'], ['pen', 'Bullpen'], ['game', 'Game'], ['arm', 'Arm check'], ['trends', 'Trends'], ['history', 'History']].map(([v, t]) => btn('open', t, '', `data-v="${v}"`)).join('')}</div>
     <div><div class="row"><h2>Next 6 days</h2>${btn('open', 'Add a start', 'link', 'data-v="start"')}</div>
     ${D.shutdown ? '<p class="mute small" style="padding-bottom:10px">Shutdown is on, so the plan is light throwing only. Turn it off in Settings once you\'ve built back up.</p>' : ''}
-    ${days.map((k) => { const t = L.plan(D, k); return `<div class="day"><span>${wk(k)}</span><span class="${t === 'start' ? 'acc' : ''}">${L.TYPES[t].name}</span>${t === 'start' ? '' : `<select data-change="${k}" aria-label="Change ${wk(k)}"><option value="">Change</option>${L.PICKABLE.map((p) => `<option value="${p}">${L.TYPES[p].name}</option>`).join('')}<option value="reset">Normal week</option></select>`}</div>`; }).join('')}</div>
+    ${days.map((k) => { const t = L.plan(D, k); return `<div class="day"><span>${wk(k)}</span><span class="${t === 'start' ? 'acc' : ''}">${L.TYPES[t].name}${doseNote(k, t)}</span>${t === 'start' ? '' : `<select data-change="${k}" aria-label="Change ${wk(k)}"><option value="">Change</option>${L.PICKABLE.map((p) => `<option value="${p}">${L.TYPES[p].name}</option>`).join('')}<option value="reset">Back to plan</option></select>`}</div>`; }).join('')}</div>
     ${stale ? `<div class="card row"><span>Save a backup. Your logs are only on this phone.</span>${btn('backup', 'Save')}</div>` : ''}`;
   },
   log() {
     const old = D.logs[D.logs.length - 1];
-    F.level ??= { off: 'Light', light: 'Light', medium: 'Medium' }[L.plan(D, today)] || 'High'; F.count ??= old ? old.count : 40; F.dist ??= old ? old.dist : 90; F.sore ??= [];
+    const Q = L.dose(D, today, L.plan(D, today));
+    F.level ??= { off: 'Light', light: 'Light', medium: 'Medium' }[L.plan(D, today)] || 'High'; F.count ??= !F.edit && L.inRamp(D, today) && Q.throws ? Q.throws : old ? old.count : 40; F.dist ??= !F.edit && Q.dist ? Q.dist : old ? old.dist : 90; F.sore ??= [];
     const step = (k, name, by, unit) => `<div class="stack tight"><div class="row"><label for="n-${k}"><b>${name}</b>${unit}</label><div class="row" style="gap:6px">${btn('step', '−', '', `data-k="${k}" data-v="${-by}" aria-label="Less ${name}"`)}<input class="box ${bad(k)}" id="n-${k}" data-n="${k}" inputmode="numeric" maxlength="3" value="${esc(F[k])}">${btn('step', '+', '', `data-k="${k}" data-v="${by}" aria-label="More ${name}"`)}</div></div>${err(k)}</div>`;
-    return `${form(F.edit ? 'Edit throwing' : 'Log throwing', F.edit ? 'back' : 'home')}${F.edit ? dateBox() : ''}<div class="stack"><h2>Intensity</h2>${seg('level', ['Light', 'Medium', 'High'].map((v) => [v, v]), F.level, 'Intensity')}</div>
+    return `${form(F.edit ? 'Edit throwing' : F.warm ? 'Warmup throws' : 'Log throwing', F.edit ? 'back' : 'home')}${F.warm ? '<p class="mute mid">Your charted pitches are already saved. This is everything else you threw.</p>' : F.mound ? '<p class="mute mid">Add the pitches you threw off the mound to this number.</p>' : ''}${F.edit ? dateBox() : ''}<div class="stack"><h2>Intensity</h2>${seg('level', ['Light', 'Medium', 'High'].map((v) => [v, v]), F.level, 'Intensity')}</div>
     ${step('count', 'Throws', 5, '')}${step('dist', 'Max distance', 10, ' <span class="mute small">feet</span>')}${armPicker()}${F.edit ? trash('del', 'Delete this log') : ''}${foot(btn('saveLog', F.edit ? 'Save changes' : 'Save', 'main'))}`;
   },
   arm() { F.sore ??= []; return `${form(F.edit ? 'Arm check, ' + mdy(F.day) : 'Arm check', F.edit ? 'back' : 'home')}${armPicker()}${F.edit ? trash('del', 'Delete this arm check') : ''}${foot(btn('saveArm', F.edit ? 'Save changes' : 'Save', 'main'))}`; },
@@ -169,7 +287,7 @@ const views = {
     D.draft ??= { day: today, type: D.arsenal[0], batter: 'R', aim: 16, pitches: [] };
     if (!D.arsenal.includes(D.draft.type)) D.draft.type = D.arsenal[0];
     const P = D.draft, mine = P.pitches.filter((p) => p.type === P.type), c = L.command(mine), last = P.pitches[P.pitches.length - 1];
-    return `<div class="stack pen">${bar(btn('leavePen', 'Close', 'link'), `<b>${P.pitches.length} of ${D.penGoal}</b>`, btn('finishPen', 'Finish', 'link'))}
+    return `<div class="stack pen">${bar(btn('leavePen', 'Close', 'link'), `<b>${P.pitches.length} of ${penGoal(P.day)}</b>`, btn('finishPen', 'Finish', 'link'))}
     <div class="g4 types">${typeButtons(D.arsenal, P.type, 'ptype')}</div>
     <div class="row"><div style="flex:1">${seg('batter', [['R', 'Righty'], ['L', 'Lefty']], P.batter, 'Batter')}</div>${btn('open', 'Change arsenal', '', 'data-v="arsenal" style="font-size:15px"')}</div>
     <div class="row">${last ? `<span><b>Last: ${last.type}, ${call(last)}</b></span><span class="row" style="gap:8px"><input class="box" data-mph inputmode="numeric" maxlength="3" placeholder="mph" aria-label="Velocity of the last pitch in mph" value="${last.velo || ''}">${btn('undo', 'Undo')}</span>` : '<span class="mute">Your last pitch shows up here.</span><span style="height:48px"></span>'}</div><p class="err" id="mph-err" role="alert" hidden></p>
@@ -240,6 +358,7 @@ const views = {
     const num = (k, t) => `<label class="set">${t}<input class="box" inputmode="numeric" maxlength="3" data-num="${k}" value="${D[k]}"></label>`;
     return `${page('Settings')}
     <div class="card"><label class="set"><span><b>Shutdown</b><br><span class="mute small">Light throwing Monday, Wednesday and Friday only. Turning it off goes straight to your full week, so build up first.</span></span><input class="switch" type="checkbox" role="switch" aria-label="Shutdown" data-shutdown ${D.shutdown ? 'checked' : ''}></label></div>
+    ${today <= L.RAMP_TO ? `<div class="card"><label class="set"><span><b>Ramp-up</b><br><span class="mute small">Day-by-day throwing through ${mdy(L.RAMP_TO)}. Off uses your normal week. Shutdown pauses it.</span></span><input class="switch" type="checkbox" role="switch" aria-label="Ramp-up" data-ramp ${D.ramp ? 'checked' : ''}></label></div>` : ''}
     <div class="stack"><h2>Normal week</h2><div class="card">${[1, 2, 3, 4, 5, 6, 0].map((i) => `<label class="set">${names[i]}<select data-week="${i}">${L.PICKABLE.map((p) => `<option value="${p}" ${D.week[i] === p ? 'selected' : ''}>${L.TYPES[p].name}</option>`).join('')}</select></label>`).join('')}</div></div>
     <div class="stack"><h2>Normal lifting week</h2><p class="mute small">Used when no start is close. Around a start, the app sets it: lower the day after, upper 3 days after, full body 5 days after, and nothing the day before.</p><div class="card">${[1, 2, 3, 4, 5, 6, 0].map((i) => `<label class="set">${names[i]}<select data-liftweek="${i}"><option value="off">Rest</option>${Object.entries(L.WORKOUTS).map(([k, w]) => `<option value="${k}" ${D.liftWeek[i] === k ? 'selected' : ''}>${w.name}</option>`).join('')}</select></label>`).join('')}</div></div>
     <div class="stack"><h2>Starts</h2><div class="card">${D.starts.filter((s) => s >= today).map((s) => `<div class="set">${L.short(s)}${trash('delStart', 'Remove', `data-v="${s}" aria-label="Remove start on ${mdy(s)}"`)}</div>`).join('') || '<span class="mute">No starts coming up</span>'}</div></div>
@@ -266,6 +385,8 @@ function ghost(x, i) {
   const now = (D.work.sets[x.name] || []).slice(0, i).filter((s) => s.done && s.w !== undefined).pop(), old = L.lastSets(D, x.name);
   return now ? now.w : old.length ? (old[i] || old[old.length - 1]).w : null;
 }
+/* Is the session waiting on the pitch chart? */
+const inPen = () => D.sess && D.sess.day === today && !!stepsFor(D.sess.day, D.sess.type)[D.sess.i]?.pen;
 const needFeel = () => { if (F.feel) return false; fail('feel', 'Rate your arm from 1 to 10 first.'); return true; };
 const find = (l, v) => D[l].find((e) => e.id === v);
 const copy = (x) => JSON.parse(JSON.stringify(x));
@@ -276,10 +397,101 @@ const acts = {
   weigh: () => { F.lb = $('#lb').value; const n = parseFloat(F.lb.replace(',', '.')); if (!(n >= 70 && n <= 450)) return fail('lb', 'Enter your weight in pounds, like 175.'); D.weights[today] = Math.round(n * 10) / 10; F = {}; if (save()) toast('Weight saved'); draw(); },
   body: (v) => { F.body = v; draw(); },
   reweigh: () => { F.reweigh = true; draw(); },
-  startLift: (v) => { D.work ??= { day: today, type: v, i: 0, sets: {} }; save(); go('workout'); },
+  startLift: (v) => { D.work ??= { day: today, type: v, i: 0, sets: {}, list: copy(L.listFor(D, v, today)) }; save(); go('workout'); },
+  /* Guided session */
+  startSess: () => { D.sess ??= { day: today, type: L.plan(D, today), i: 0, n: 0, got: {} }; D.sess.got ??= {}; save(); go('session'); },
+  timer: () => {
+    try { sound ??= new (window.AudioContext || window.webkitAudioContext)(); sound.resume(); } catch (e) {}
+    if (K.on) { K.on = false; K.left = Math.max(1, Math.ceil((K.end - Date.now()) / 1000)); clearInterval(tick); } else { K.on = true; K.end = Date.now() + K.left * 1000; runTimer(); }
+    draw();
+  },
+  timerAgain: () => { K = null; draw(); acts.timer(); },
+  sessMove: (to) => { const S = D.sess; S.i = to; stopTimer(); save(); go('session'); },
+  sessNext: () => {
+    const S = D.sess, list = stepsFor(S.day, S.type), x = list[S.i];
+    if (x.n && !S.got[x.id]) { S.got[x.id] = x.n; S.n += x.n; }
+    if (list[S.i + 1]) return acts.sessMove(S.i + 1);
+    acts.sessLog();
+  },
+  sessBack: () => { const S = D.sess, x = stepsFor(S.day, S.type)[S.i - 1]; if (S.got[x.id]) { S.n = Math.max(0, S.n - S.got[x.id]); delete S.got[x.id]; } acts.sessMove(S.i - 1); },
+  sessSkip: () => acts.sessMove(D.sess.i + 1),
+  skipStage: () => { const S = D.sess, st = Drills.stages(stepsFor(S.day, S.type)); acts.sessMove(st.find((s) => s.from > S.i).from); },
+  sessStep: (v) => { D.sess.n = Math.max(0, D.sess.n + +v); save(); draw(); },
+  /* Opens the normal log with the numbers from the session filled in. */
+  sessLog: () => {
+    const S = D.sess, q = L.dose(D, S.day, S.type), pen = D.pens.find((p) => p.day === S.day);
+    if (S.type === 'start') { D.sess = null; save(); return go('game', { date: S.day }); }
+    save(); go('log', { sess: true, warm: !!pen, mound: !pen && ['bullpen', 'sim', 'tryout'].includes(S.type), date: S.day, count: S.n || '', dist: q.dist, level: { light: 'Light', medium: 'Medium' }[S.type] || 'High', feel: pen?.feel, sore: pen ? [...pen.sore] : [] });
+  },
+  leaveSess: async () => {
+    const S = D.sess; if (!S.i && !S.n) { D.sess = null; save(); return go('today'); }
+    if (K && K.on) acts.timer();
+    const a = await ask({ title: 'Leave this session?', text: 'You can keep it and pick up where you left off.', yes: 'Keep it for later', kill: 'Discard session', no: 'Stay here' });
+    if (a === 'no') return;
+    if (a === 'kill') { D.sess = null; if (save()) toast('Session discarded'); }
+    go('today');
+  },
+  lateLog: () => acts.sessLog(), lateDrop: () => { D.sess = null; save(); draw(); },
+  rampOk: () => { D.rampNew = false; save(); draw(); },
+  rampClash: (v) => { L.removeStart(D, v); L.rampStart(D, today); save(); draw(); toast('Start removed'); },
+  /* Your own wording for a drill or exercise */
+  cue: (v, b) => { const was = { view, F, y: scrollY }; go('cue', { key: v, name: b.dataset.name, was }); },
+  cueBack: () => { const w = F.was; go(w.view, w.F); scrollTo(0, w.y); },
+  cueSave: () => { D.cues[F.key] = { do: F.g.do.trim(), feel: F.g.feel.trim(), watch: F.g.watch.trim() }; if (save()) toast('Cues saved'); acts.cueBack(); },
+  cueReset: () => { delete D.cues[F.key]; save(); acts.cueBack(); },
+  /* Changing exercises */
+  openMoves: (v) => go('moves', { type: v }),
+  scope: (v) => { F.scope = v; draw(); },
+  moveCtx: () => ({ type: F.type || D.work.type, scope: F.scope || 'today' }),
+  swap: (v) => { const c = acts.moveCtx(), x = (c.scope === 'always' && !D.work ? L.planOf(D, c.type) : D.work ? D.work.list : L.listFor(D, c.type, today)).find((y) => y.name === v); go('swap', { ...c, from: v, sets: x.sets, reps: x.reps, base: x }); },
+  addMove: () => go('every', acts.moveCtx()),
+  every: () => go('every', { ...F, err: null }), everyBack: () => go('swap', { ...F, err: null }),
+  moveBack: () => D.work ? go('workout') : go('moves', { type: F.type, scope: F.scope }),
+  pickMove: (v) => {
+    const x = moveOf(v), b = F.base, same = b && !!b.boom === !!x.boom && !x.name.match(/^(Jump rope|Side plank|Farmer carry)$/), y = scrollY, stay = view === 'swap';
+    const f = { ...F, err: null, to: v, sets: b ? b.sets : x.sets, reps: same ? b.reps : x.reps };
+    go('swap', f); if (stay) scrollTo(0, y);
+  },
+  ownMove: () => go('own', { ...F, err: null, name: '', m: [], track: true, sets: F.base?.sets || 3, reps: F.base?.reps || 8 }),
+  zone: (v) => { F.m = F.m.includes(v) ? F.m.filter((x) => x !== v) : [...F.m, v]; F.err = null; draw(); },
+  goodDose: () => { F.sets = parseInt(F.sets, 10); F.reps = parseInt(F.reps, 10); if (F.sets >= 1 && F.sets <= 10 && F.reps >= 1 && F.reps <= 100) return true; fail('sets', 'Use 1 to 10 sets and 1 to 100 reps.'); return false; },
+  saveOwn: () => {
+    const name = (F.name || '').trim().replace(/\s+/g, ' ');
+    if (!name) return fail('name', 'Give it a name first.');
+    if (name in Object.prototype) return fail('name', 'Pick a different name.');
+    const have = [...Object.keys(Moves.ALL), ...Object.keys(D.mine)].find((n) => n.toLowerCase() === name.toLowerCase());
+    if (have) return fail('name', `${esc(have)} is already in the list. Tap Cancel to find it.`);
+    if (!F.m.length) return fail('m', 'Tap at least one muscle.');
+    if (!acts.goodDose()) return;
+    D.mine[name] = { name, m: F.m, sets: F.sets, reps: F.reps, alt: [], ...(F.track === false ? { body: true } : {}) }; F.to = name; acts.useMove();
+  },
+  useMove: async () => {
+    if (!acts.goodDose()) return;
+    const x = Moves.entry(moveOf(F.to), F.sets, F.reps), W = D.work, always = F.scope === 'always', type = F.type, on = W && W.list[W.i].name;
+    const list = W ? W.list : L.listFor(D, type, today);
+    if (list.some((y) => y.name === x.name) && !(always && !L.planOf(D, type).some((y) => y.name === x.name))) return toast(`${x.name} is already in this workout`);
+    if (F.from && W && (W.sets[F.from] || []).some((s) => s.done) && await ask({ title: `Swap out ${esc(F.from)}?`, text: "The sets you finished on it won't be saved.", yes: 'Swap it', no: 'Keep it' }) !== 'yes') return;
+    L.changeList(D, type, today, always, F.from ? L.swapIn(F.from, x) : L.addTo(x));
+    if (W) { if (F.from) delete W.sets[F.from]; const i = W.list.findIndex((y) => y.name === (F.from ? x.name : on)); W.i = Math.max(0, i); }
+    if (save()) toast(F.from ? `Swapped to ${x.name}` : `${x.name} added`); acts.moveBack();
+  },
+  dropMove: async (v) => {
+    const W = D.work, always = !W && F.scope === 'always', type = W ? W.type : F.type, list = W ? W.list : always ? L.planOf(D, type) : L.listFor(D, type, today);
+    if (list.length === 1) return fail('drop', 'Keep at least one exercise.');
+    const did = W && (W.sets[v] || []).some((s) => s.done);
+    if ((W || always) && await ask({ title: `Remove ${esc(v)}?`, text: did ? "The sets you finished on it won't be saved." : always ? `It comes out of every ${L.WORKOUTS[type].name.toLowerCase()} workout. You can add it back.` : 'Just for today. It will be back next time.', kill: 'Remove it', no: 'Keep it' }) !== 'kill') return;
+    L.changeList(D, type, today, always, L.dropFrom(v));
+    if (W) { delete W.sets[v]; W.i = Math.min(W.i, W.list.length - 1); }
+    if (save()) toast(`${v} removed`); if (W) go('workout'); else { const y = scrollY; draw(); scrollTo(0, y); }
+  },
+  resetMoves: async () => { if (await ask({ title: 'Go back to the original list?', text: 'Your changes to this workout go away. Your logs stay.', kill: 'Use the original', no: 'Keep my changes' }) !== 'kill') return; delete D.plans[F.type]; if (D.once && D.once.type === F.type) D.once = null; save(); draw(); },
+  dropMine: async () => {
+    const n = F.to; if (await ask({ title: `Delete ${esc(n)}?`, text: 'It comes off your list. Workouts you already logged with it stay.', kill: 'Delete it', no: 'Keep it' }) !== 'kill') return;
+    delete D.mine[n]; delete D.cues[n]; for (const k in D.plans) D.plans[k] = L.dropFrom(n)(D.plans[k]); save(); go('every', { ...F, to: null });
+  },
   goLift: (v) => { D.work.i += +v; save(); go('workout'); },
   check: (v) => {
-    const x = L.WORKOUTS[D.work.type].list[D.work.i], s = D.work.sets[x.name][+v];
+    const x = D.work.list[D.work.i], s = D.work.sets[x.name][+v];
     if (s.done) s.done = false;
     else {
       if (!x.boom && !x.body) { const g = ghost(x, +v), w = s.w === undefined || s.w === '' ? g : parseFloat(String(s.w).replace(',', '.')); if (typeof w !== 'number' || !(w >= 0 && w < 1500)) return fail('w' + v, `Enter the weight you used for set ${+v + 1}.`); s.w = w; }
@@ -290,14 +502,14 @@ const acts = {
     F.err = null; save(); draw();
   },
   finishLift: async () => {
-    const K = D.work, list = L.WORKOUTS[K.type].list, sets = {}; let n = 0; const total = list.reduce((s, x) => s + x.sets, 0);
+    const K = D.work, list = K.list, sets = {}; let n = 0; const total = list.reduce((s, x) => s + x.sets, 0);
     for (const x of list) { const ok = (K.sets[x.name] || []).filter((s) => s.done).map((s) => s.w === undefined || x.boom || x.body ? { r: s.r } : { w: s.w, r: s.r }); if (ok.length) { sets[x.name] = ok; n += ok.length; } }
     if (!n) return fail('sets', 'Finish at least one set first. To leave without saving, tap Close.');
     if (n < total && await ask({ title: `Finish with ${n} of ${total} sets done?`, text: 'It still counts for your streak.', yes: 'Save workout', no: 'Keep lifting' }) !== 'yes') return;
     const was = L.liftStreak(D, today);
     L.settleLift(D, K.day, K.type);
     if (K.day < today) D.liftPast[K.day] = K.type;
-    D.lifts.push({ id: id(), day: K.day, type: K.type, sets }); D.work = null;
+    D.lifts.push({ id: id(), day: K.day, type: K.type, sets }); D.work = null; if (D.once && D.once.type === K.type) D.once = null;
     if (save()) toast('Workout saved'); go('lift', { grew: L.liftStreak(D, today) > was });
   },
   leaveLift: async () => {
@@ -308,7 +520,7 @@ const acts = {
     go('lift');
   },
   pickLifts: () => { F.pick = !F.pick; draw(); },
-  pickLift: (v) => { if (D.liftPick.includes(v)) D.liftPick = D.liftPick.filter((x) => x !== v); else if (D.liftPick.length < 4) D.liftPick = L.LIFT_NAMES.filter((x) => x === v || D.liftPick.includes(x)); else return fail('pick', 'You can show 4. Tap one to remove it first.'); F.err = null; save(); draw(); }, open: (v) => go(v),
+  pickLift: (v) => { if (D.liftPick.includes(v)) D.liftPick = D.liftPick.filter((x) => x !== v); else if (D.liftPick.length < 4) D.liftPick = L.liftNames(D).filter((x) => x === v || D.liftPick.includes(x)); else return fail('pick', 'You can show 4. Tap one to remove it first.'); F.err = null; save(); draw(); }, open: (v) => go(v),
   feel: (v) => { F.feel = +v; F.err = null; draw(); },
   sore: (v) => { F.sore = !v ? [] : F.sore.includes(v) ? F.sore.filter((x) => x !== v) : [...F.sore, v]; draw(); },
   level: (v) => { F.level = v; draw(); },
@@ -332,6 +544,7 @@ const acts = {
     if (needFeel()) return;
     const e = { day: F.date || today, level: F.level, count, dist, feel: F.feel, sore: F.sore };
     if (F.edit) Object.assign(find('logs', F.edit), e); else D.logs.push({ id: id(), ...e });
+    if (F.sess) D.sess = null;
     if (save()) toast(F.edit ? 'Changes saved' : 'Throwing saved'); F.edit ? backTo() : go('today');
   },
   saveArm: () => {
@@ -376,15 +589,15 @@ const acts = {
   },
   arsenalDone: () => go('pen'),
   undo: () => { D.draft.pitches.pop(); save(); draw(); }, batter: (v) => { D.draft.batter = v; save(); draw(); },
-  finishPen: () => { if (D.draft.pitches.length) return go('penDone'); D.draft = null; save(); go('today'); },
+  finishPen: () => { if (D.draft.pitches.length) return go('penDone'); D.draft = null; save(); go(inPen() ? 'session' : 'today'); },
   leavePen: async () => {
     if (!D.draft.pitches.length) return acts.finishPen();
     const a = await ask({ title: 'Leave this bullpen?', text: 'You can keep it and pick up where you left off.', yes: 'Keep it for later', kill: 'Discard bullpen', no: 'Stay here' });
-    if (a === 'yes') go('today'); if (a === 'kill') acts.tossPen();
+    if (a === 'yes') go(inPen() ? 'session' : 'today'); if (a === 'kill') acts.tossPen();
   },
   dropPen: async () => { if (await ask({ title: 'Discard this bullpen?', text: `${plural(D.draft.pitches.length, 'charted pitch', 'charted pitches')} will be deleted.`, kill: 'Discard bullpen', no: 'Keep it' }) === 'kill') acts.tossPen(); },
-  tossPen: () => { D.draft = null; if (save()) toast('Bullpen discarded'); go('today'); },
-  savePen: () => { if (needFeel()) return; D.pens.push({ id: id(), day: D.draft.day, pitches: D.draft.pitches, feel: F.feel, sore: F.sore }); D.draft = null; if (save()) toast('Bullpen saved'); go('today'); },
+  tossPen: () => { D.draft = null; if (save()) toast('Bullpen discarded'); go(inPen() ? 'session' : 'today'); },
+  savePen: () => { if (needFeel()) return; D.pens.push({ id: id(), day: D.draft.day, pitches: D.draft.pitches, feel: F.feel, sore: F.sore }); D.draft = null; if (save()) toast('Bullpen saved'); inPen() ? acts.sessMove(D.sess.i + 1) : go('today'); },
   addStart: (v) => { L.addStart(D, F.date, v ? L.aroundStart(D, F.date, today) : []); if (save()) toast('Start added'); go('today'); },
   saveGame: () => {
     const g = { id: F.edit || id(), day: F.date, feel: F.feel, sore: F.sore };
@@ -425,33 +638,37 @@ document.addEventListener('input', (e) => {
   if (d.g) F.g[d.g] = t.value;
   if (d.n) F[d.n] = t.value;
   if (t.id === 'lb') F.lb = t.value;
+  if ('so' in d) { D.sess.n = Math.max(0, parseInt(t.value, 10) || 0); save(); }
   if ('fixmph' in d) F.p.velo = t.value;
   if (d.e) Object.values(E.sets)[+d.e][+d.i][d.f] = t.value;
   if ('mph' in d) { const n = +t.value; D.draft.pitches[D.draft.pitches.length - 1].velo = n >= 30 && n <= 110 ? n : null; $('#mph-err').hidden = true; t.classList.remove('bad'); save(); }
-  if (d.set) { const K = D.work, s = K.sets[L.WORKOUTS[K.type].list[K.i].name][+d.set]; s[d.f] = t.value; if (t.value === '') delete s[d.f]; if (s.done) { s.done = false; t.closest('.lift').querySelector('.ck').setAttribute('aria-pressed', 'false'); } save(); }
+  if (d.set) { const K = D.work, s = K.sets[K.list[K.i].name][+d.set]; s[d.f] = t.value; if (t.value === '') delete s[d.f]; if (s.done) { s.done = false; t.closest('.lift').querySelector('.ck').setAttribute('aria-pressed', 'false'); } save(); }
 });
 document.addEventListener('change', async (e) => {
   const t = e.target, d = t.dataset;
-  if (d.change) { if (t.value === 'reset') delete D.changes[d.change]; else if (t.value) D.changes[d.change] = t.value; save(); draw(); }
+  if (d.change) { if (d.change === today && D.sess && !D.sess.n) D.sess = null; if (t.value === 'reset') delete D.changes[d.change]; else if (t.value) D.changes[d.change] = t.value; save(); draw(); }
   else if ('date' in d) { if (t.value) F.date = t.value; if (view === 'start' && F.date < today) F.date = today; if (view !== 'start' && F.date > today) F.date = today; draw(); }
   else if (d.move) { if (t.value) { L.moveLift(D, d.move, t.value); save(); draw(); toast('Moved to ' + (t.value === today ? 'today' : wk(t.value))); } }
   else if ('mph' in d) { if (t.value && !(+t.value >= 30 && +t.value <= 110)) { t.classList.add('bad'); const m = $('#mph-err'); m.textContent = 'Not saved. Enter a speed from 30 to 110 mph.'; m.hidden = false; toast('That mph was not saved'); } }
   else if (d.liftweek) { D.liftWeek[+d.liftweek] = t.value; save(); }
   else if (d.week) { D.week[+d.week] = t.value; save(); }
   else if ('shutdown' in d) { D.shutdown = t.checked; save(); }
+  else if ('ramp' in d) { D.ramp = t.checked; if (t.checked) D.shutdown = false; save(); draw(); }
+  else if ('track' in d) F.track = t.checked;
+  else if ('first' in d) { if (t.value) D.gameTime[today] = t.value; else delete D.gameTime[today]; save(); draw(); }
   else if ('max' in d) { D.maxPitches = +t.value; save(); }
   else if (d.num) { const n = parseInt(t.value, 10); if (n > 0 && n < 200) D[d.num] = n; t.value = D[d.num]; save(); }
   else if (t.id === 'file' && t.files[0]) {
     const next = L.readBackup(await t.files[0].text()); t.value = '';
     if (!next) return toast("That file isn't a backup from this app");
-    if (await ask({ title: 'Replace everything with this backup?', text: 'The logs and plan on this phone now will be gone.', kill: 'Replace everything' }) === 'kill') { D = next; L.remember(D, today); if (save()) toast('Backup restored'); go(homeView()); }
+    if (await ask({ title: 'Replace everything with this backup?', text: 'The logs and plan on this phone now will be gone.', kill: 'Replace everything' }) === 'kill') { D = next; L.remember(D, today); L.loadRamp(D, today); if (save()) toast('Backup restored'); go(homeView()); }
   }
 });
 function wake() {
-  const now = L.key(new Date()), changed = now !== today; today = now; L.remember(D, today); save();
+  const now = L.key(new Date()), changed = now !== today; today = now; L.remember(D, today); L.loadRamp(D, today); save();
   if (changed && view === homeView()) draw();
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { wake(); awake = null; stayAwake(); } });
 wake(); draw();
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

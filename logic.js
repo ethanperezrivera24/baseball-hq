@@ -6,7 +6,9 @@ const Logic = (() => {
     medium: { name: 'Medium', detail: 'Catch at a moderate effort', effort: 2, why: "It's a step between easy days and hard days." },
     longtoss: { name: 'Long toss', detail: 'High intent', effort: 3, why: 'High-intent days are where you push velocity, so easier days go around them.' },
     bullpen: { name: 'Bullpen', detail: 'Work on hitting your spots', effort: 3, why: 'Command comes from throwing to a target off the mound.' },
-    start: { name: 'Start', detail: 'Game day', effort: 4, why: 'This is what the rest of the week was for.' }
+    start: { name: 'Start', detail: 'Game day', effort: 4, why: 'This is what the rest of the week was for.' },
+    tryout: { name: 'Tryouts', detail: 'Show command, not max velo', effort: 3, why: "You'll have been off a mound for two months, so stay in control." },
+    sim: { name: 'Sim game', detail: 'Live hitters', effort: 3, why: "It's the last hard day before your start, so make it feel like a game." }
   };
   const PICKABLE = ['off', 'light', 'medium', 'longtoss', 'bullpen'];
   const ELBOW = 'Inner elbow';
@@ -22,9 +24,44 @@ const Logic = (() => {
     [-3, 'bullpen', 'Short and easy, 3 days out'], [-2, 'light', 'Stay loose'], [-1, 'light', 'Stay fresh'],
     [1, 'off', 'Recover'], [2, 'light', 'Build back up'], [3, 'medium', 'Build back up']
   ];
+  /* The build-up to the first start. Days that aren't listed are off. throws includes plyo balls and flat-ground pitches. */
+  const RAMP_FROM = '2026-12-31', RAMP_TO = '2027-02-03', easy = '3 to 5';
+  const RAMP = {
+    '2026-12-31': { type: 'light', throws: 30, dist: 90, effort: easy }, '2027-01-02': { type: 'light', throws: 35, dist: 90, effort: easy },
+    '2027-01-04': { type: 'medium', throws: 35, dist: 120, effort: '6 to 7' }, '2027-01-06': { type: 'light', throws: 30, dist: 90, effort: easy },
+    '2027-01-08': { type: 'medium', throws: 45, dist: 120, effort: '6 to 7', flat: 10 },
+    '2027-01-11': { type: 'tryout', throws: 30, dist: 90, effort: '8', pitches: 20, pitchText: '15 to 20', note: '20 pitches at most.' },
+    '2027-01-13': { type: 'light', throws: 30, dist: 90, effort: easy }, '2027-01-14': { type: 'medium', throws: 50, dist: 120, effort: '6 to 7', flat: 10 },
+    '2027-01-18': { type: 'longtoss', throws: 40, effort: '8 to 9' },
+    '2027-01-20': { type: 'bullpen', throws: 25, dist: 120, effort: '7', pitches: 20, note: 'Fastballs and changeups only.' }, '2027-01-22': { type: 'light', throws: 20, dist: 90, effort: easy },
+    '2027-01-23': { type: 'bullpen', throws: 25, dist: 120, effort: '8', pitches: 25, note: 'Add your sinker, and up to 5 sliders.' }, '2027-01-25': { type: 'light', throws: 25, dist: 90, effort: easy },
+    '2027-01-26': { type: 'bullpen', throws: 25, dist: 120, effort: '8 to 9', pitches: 30, note: 'Use all four pitches.' }, '2027-01-27': { type: 'light', throws: 25, dist: 90, effort: easy },
+    '2027-01-29': { type: 'sim', throws: 30, dist: 120, effort: '9', pitches: 45, note: '3 innings of 15 pitches.' },
+    '2027-02-01': { type: 'bullpen', throws: 20, dist: 120, effort: '6', pitches: 15, note: 'Easy. Just hit your spots.' }, '2027-02-02': { type: 'light', throws: 20, dist: 90, effort: easy },
+    '2027-02-03': { type: 'light', throws: 20, dist: 90, effort: easy }
+  };
+  const inRamp = (D, day) => D.ramp === true && day >= RAMP_FROM && day <= RAMP_TO;
+  /* What the plan asks for on a day: throws, distance, effort, pitches. */
+  function dose(D, day, type = plan(D, day)) {
+    const r = inRamp(D, day) && !D.shutdown ? RAMP[day] : null;
+    if (type === 'start') return day === RAMP_TO && D.ramp ? { cap: 50 } : {};
+    if (r && r.type === type) return r;
+    if (type === 'light' && inRamp(D, day)) return { throws: 25, dist: 90, effort: easy };
+    return { effort: { light: easy, medium: '6 to 7', longtoss: '8 to 9', bullpen: '8 to 9' }[type], ...(type === 'bullpen' ? { pitches: D.penGoal } : {}) };
+  }
+  /* Runs once. Turns the ramp-up on and sets the first start. */
+  function loadRamp(D, today) {
+    if (D.ramp !== null && D.ramp !== undefined) return false;
+    if (today > RAMP_TO) { D.ramp = false; return false; }
+    D.ramp = true; D.shutdown = false; D.rampNew = true;
+    for (const k in D.changes) if (k >= today && k <= RAMP_TO) delete D.changes[k];
+    rampStart(D, today); return true;
+  }
+  const rampStart = (D, today) => addStart(D, RAMP_TO, aroundStart(D, RAMP_TO, today).filter((c) => c.day > RAMP_TO));
+
   // Sunday first
   const fresh = () => ({
-    v: 1, week: ['light', 'longtoss', 'off', 'light', 'medium', 'bullpen', 'off'], shutdown: true,
+    v: 1, ramp: null, rampNew: false, sess: null, cues: {}, gameTime: {}, mine: {}, plans: {}, once: null, week: ['light', 'longtoss', 'off', 'light', 'medium', 'bullpen', 'off'], shutdown: true,
     changes: {}, starts: [], logs: [], checks: [], pens: [], games: [], past: {}, first: null,
     arsenal: ['4-Seam', 'Sinker', 'Slider', 'Changeup'], penGoal: 25, maxPitches: 95, veloGoal: 88, draft: null, backedUp: null,
     liftWeek: ['off', 'lower', 'off', 'upper', 'off', 'full', 'off'], liftMoves: {}, liftPast: {}, liftFirst: null, lifts: [], work: null, weights: {},
@@ -43,6 +80,7 @@ const Logic = (() => {
     if (D.starts.includes(day)) return 'start';
     if (D.changes[day]) return D.changes[day];
     if (D.shutdown) return [1, 3, 5].includes(weekday(day)) ? 'light' : 'off';
+    if (inRamp(D, day)) return RAMP[day] ? RAMP[day].type : 'off';
     return D.week[weekday(day)];
   }
   /* Remembers what the plan was on past days, so changing your week later doesn't rewrite history. */
@@ -173,15 +211,32 @@ const Logic = (() => {
   const each = { each: true }, boom = { boom: true };
   const WORKOUTS = {
     lower: { name: 'Lower', level: 'Hardest', list: [
-      lift('Box jump', 3, 3, boom), lift('Lateral bound', 3, 3, { ...boom, ...each }), lift('Trap bar deadlift', 4, 5), lift('Split squat', 3, 6, { ...each, full: 'Rear-foot elevated split squat' }),
+      lift('Pogo hops', 2, 10, boom), lift('Box jump', 3, 3, boom), lift('Broad jump', 3, 3, boom), lift('Lateral bound', 3, 3, { ...boom, ...each }), lift('Trap bar deadlift', 4, 5), lift('Split squat', 3, 6, { ...each, full: 'Rear-foot elevated split squat' }),
       lift('Romanian deadlift', 3, 8), lift('Side lunge', 2, 8, each), lift('Pallof press', 3, 10, each)] },
     upper: { name: 'Upper', level: 'Medium', list: [
-      lift('Med ball slam', 3, 5, boom), lift('Dumbbell bench press', 3, 8), lift('Chest-supported row', 4, 8), lift('Lat pulldown', 3, 8),
+      lift('Med ball slam', 3, 5, boom), lift('Med ball chest pass', 3, 5, boom), lift('Dumbbell bench press', 3, 8), lift('Chest-supported row', 4, 8), lift('Lat pulldown', 3, 8),
       lift('Landmine press', 3, 8, each), lift('Face pull', 3, 15), lift('Cable external rotation', 2, 15, each)] },
     full: { name: 'Full body', level: 'Lightest', list: [
-      lift('Med ball rotational throw', 3, 4, { ...boom, ...each }), lift('Goblet squat', 2, 6), lift('One-arm dumbbell row', 2, 8, each), lift('Push-up', 2, 10, { body: true })] }
+      lift('Pogo hops', 2, 10, boom), lift('Med ball rotational throw', 3, 4, { ...boom, ...each }), lift('Goblet squat', 2, 6), lift('One-arm dumbbell row', 2, 8, each), lift('Push-up', 2, 10, { body: true })] }
   };
   const LIFT_NAMES = Object.values(WORKOUTS).flatMap((w) => w.list).filter((l) => !l.boom && !l.body).map((l) => l.name);
+
+  const ADDED = ['Pogo hops', 'Broad jump', 'Med ball chest pass'];
+  /* The exercises in a workout: just for today, or your own version, or the original. */
+  const planOf = (D, type) => D.plans[type] || WORKOUTS[type].list;
+  const listFor = (D, type, day) => D.once && D.once.day === day && D.once.type === type ? D.once.list : planOf(D, type);
+  /* Changes a workout. always also changes it for next time. */
+  function changeList(D, type, day, always, fn) {
+    const clone = (l) => l.map((x) => ({ ...x }));
+    if (D.work && D.work.type === type) D.work.list = fn(clone(D.work.list));
+    else if (!always || (D.once && D.once.day === day && D.once.type === type)) D.once = { day, type, list: fn(clone(listFor(D, type, day))) };
+    if (always) D.plans[type] = fn(clone(planOf(D, type)));
+  }
+  const addTo = (x) => (l) => { if (l.some((y) => y.name === x.name)) return l; const at = x.boom ? l.reduce((n, y, i) => y.boom ? i + 1 : n, 0) : l.length; l.splice(at, 0, { ...x }); return l; };
+  const swapIn = (from, x) => (l) => { const i = l.findIndex((y) => y.name === from); if (i < 0) return addTo(x)(l); if (l.some((y) => y.name === x.name)) return l; l[i] = { ...x }; return l; };
+  const dropFrom = (name) => (l) => l.length > 1 ? l.filter((y) => y.name !== name) : l;
+  /* Lifts with a weight that can be followed over time. */
+  const liftNames = (D) => [...new Set([...LIFT_NAMES, ...Object.values(D.plans).flat().filter((x) => !x.boom && !x.body).map((x) => x.name), ...D.lifts.flatMap((e) => Object.keys(e.sets).filter((n) => e.sets[n].some((s) => s.w !== undefined)))])];
 
   /* Hardest right after a start, lightest right before one, nothing the day before or the day of. */
   function liftPlan(D, day, today) {
@@ -251,13 +306,21 @@ const Logic = (() => {
     D.arsenal = ALL_PITCHES.filter((p) => Array.isArray(D.arsenal) && D.arsenal.includes(p));
     if (!D.arsenal.length) D.arsenal = fresh().arsenal;
     const plain = (o) => o && typeof o === 'object' && !Array.isArray(o);
-    for (const k of ['liftMoves', 'liftPast', 'weights']) if (!plain(D[k])) D[k] = {};
+    for (const k of ['liftMoves', 'liftPast', 'weights', 'cues', 'gameTime', 'mine', 'plans']) if (!plain(D[k])) D[k] = {};
     if (!Array.isArray(D.lifts)) D.lifts = [];
     if (!Array.isArray(D.liftWeek) || D.liftWeek.length !== 7 || !D.liftWeek.every((t) => t === 'off' || WORKOUTS[t])) D.liftWeek = fresh().liftWeek;
+    const tidy = (l) => Array.isArray(l) ? l.filter((x) => plain(x) && typeof x.name === 'string' && x.name).map((x) => ({ ...x, sets: Math.min(10, Math.max(1, parseInt(x.sets, 10) || 3)), reps: Math.min(100, Math.max(1, parseInt(x.reps, 10) || 8)) })) : [];
+    for (const k in D.plans) { D.plans[k] = tidy(D.plans[k]); if (!WORKOUTS[k] || !D.plans[k].length) delete D.plans[k]; }
+    for (const k in D.mine) { const x = D.mine[k]; if (!plain(x) || !Array.isArray(x.m)) delete D.mine[k]; else { x.name = k; x.sets = parseInt(x.sets, 10) || 3; x.reps = parseInt(x.reps, 10) || 8; } }
+    if (D.once) { if (!plain(D.once) || !WORKOUTS[D.once.type] || !tidy(D.once.list).length) D.once = null; else D.once.list = tidy(D.once.list); }
+    if (D.sess && !(plain(D.sess) && TYPES[D.sess.type] && D.sess.type !== 'off' && typeof D.sess.day === 'string')) D.sess = null;
     if (D.work && !WORKOUTS[D.work.type]) D.work = null;
-    D.liftPick = Array.isArray(D.liftPick) ? D.liftPick.filter((n) => LIFT_NAMES.includes(n)).slice(0, 4) : fresh().liftPick;
+    // A workout left open by an older version keeps the exercises it started with.
+    if (D.work && !tidy(D.work.list).length) D.work.list = WORKOUTS[D.work.type].list.filter((x) => !ADDED.includes(x.name)).map((x) => ({ ...x })); else if (D.work) D.work.list = tidy(D.work.list);
+    if (D.work) D.work.i = Math.min(Math.max(0, parseInt(D.work.i, 10) || 0), D.work.list.length - 1);
+    D.liftPick = Array.isArray(D.liftPick) ? D.liftPick.filter((n) => liftNames(D).includes(n)).slice(0, 4) : fresh().liftPick;
     return D;
   }
-  return { PITCHES, ALL_PITCHES, WORKOUTS, LIFT_NAMES, liftPlan, liftDone, moveTargets, moveLift, settleLift, liftStreak, lastSets, liftHistory, weekWeights, TYPES, PICKABLE, ELBOW, fresh, key, date, add, between, weekday, plan, remember, aroundStart, addStart, removeStart, restDays, afterGame, warnings, threw, needsCheck, onPlan, miss, command, velos, weeks, readBackup, short };
+  return { RAMP, RAMP_FROM, RAMP_TO, inRamp, dose, loadRamp, rampStart, planOf, listFor, changeList, addTo, swapIn, dropFrom, liftNames, PITCHES, ALL_PITCHES, WORKOUTS, LIFT_NAMES, liftPlan, liftDone, moveTargets, moveLift, settleLift, liftStreak, lastSets, liftHistory, weekWeights, TYPES, PICKABLE, ELBOW, fresh, key, date, add, between, weekday, plan, remember, aroundStart, addStart, removeStart, restDays, afterGame, warnings, threw, needsCheck, onPlan, miss, command, velos, weeks, readBackup, short };
 })();
 if (typeof module !== 'undefined') module.exports = Logic;
